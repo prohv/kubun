@@ -8,14 +8,20 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/kubun/kubun/backend/internal/auth"
 	"github.com/kubun/kubun/backend/internal/platform/config"
 	"github.com/kubun/kubun/backend/internal/platform/database"
+	"github.com/kubun/kubun/backend/internal/platform/db"
+	"github.com/kubun/kubun/backend/internal/platform/httpx"
 	"github.com/kubun/kubun/backend/internal/platform/logger"
+	"github.com/kubun/kubun/backend/internal/platform/ratelimit"
+	"github.com/kubun/kubun/backend/internal/users"
 	"go.uber.org/zap"
 )
 
@@ -48,13 +54,43 @@ func main() {
 		os.Exit(1)
 	}
 
-	readyCheck := func(c context.Context) error {
-		return pool.Ping(c)
+	isProd := strings.EqualFold(cfg.AppEnv, "production")
+	var oidcProvider auth.OIDCProvider
+	if cfg.GoogleClientID != "" && cfg.GoogleClientSecret != "" {
+		gp, err := auth.NewGoogleOIDCProvider(ctx, cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.GoogleRedirectURL)
+		if err != nil {
+			log.Error("failed to initialize google oidc provider", zap.Error(err))
+			os.Exit(1)
+		}
+		oidcProvider = gp
+	} else {
+		log.Warn("google oauth disabled: GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET not set")
+	}
+
+	queries := db.New(pool)
+	authHandler := auth.NewHandler(
+		auth.NewPGAuthRepository(pool),
+		oidcProvider,
+		log,
+		cfg.SessionSecret,
+		cfg.FrontendOrigin,
+		isProd,
+	)
+	usersHandler := users.NewHandler(queries, log)
+
+	deps := routerDeps{
+		log:            log,
+		appEnv:         cfg.AppEnv,
+		frontendOrigin: cfg.FrontendOrigin,
+		readyCheck:     func(c context.Context) error { return pool.Ping(c) },
+		sessionStore:   queries,
+		authHandler:    authHandler,
+		usersHandler:   usersHandler,
 	}
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.APIPort),
-		Handler:           newRouter(log, cfg.AppEnv, readyCheck),
+		Handler:           newRouter(deps),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -81,16 +117,64 @@ func main() {
 	log.Warn("api server stopped")
 }
 
-func newRouter(log *zap.Logger, appEnv string, readyCheck func(context.Context) error) http.Handler {
+type routerDeps struct {
+	log            *zap.Logger
+	appEnv         string
+	frontendOrigin string
+	readyCheck     func(context.Context) error
+	sessionStore   auth.SessionStore
+	authHandler    *auth.Handler
+	usersHandler   *users.Handler
+}
+
+func newRouter(deps routerDeps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
-	r.Use(logger.HTTPMiddleware(log, appEnv))
+	r.Use(httpx.SecurityHeaders)
+	r.Use(httpx.CORSMiddleware(deps.frontendOrigin))
+	r.Use(logger.HTTPMiddleware(deps.log, deps.appEnv))
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
 
 	r.Get("/healthz", healthHandler)
-	r.Get("/readyz", readyHandler(readyCheck))
+	r.Get("/readyz", readyHandler(deps.readyCheck))
+
+	authLimiter := ratelimit.New(30, time.Minute)
+	lookupLimiter := ratelimit.New(60, time.Minute)
+
+	r.Route("/api/v1", func(api chi.Router) {
+		api.Use(auth.CSRFMiddleware(deps.frontendOrigin))
+
+		if deps.authHandler != nil {
+			api.Route("/auth", func(ar chi.Router) {
+				ar.Use(authLimiter.Middleware)
+				ar.Get("/google", deps.authHandler.GoogleLogin)
+				ar.Get("/google/callback", deps.authHandler.GoogleCallback)
+				ar.Post("/logout", deps.authHandler.Logout)
+
+				ar.Group(func(pr chi.Router) {
+					pr.Use(auth.RequireAuth(deps.sessionStore))
+					pr.Get("/session", deps.authHandler.GetSession)
+				})
+			})
+		}
+
+		if deps.usersHandler != nil {
+			api.Route("/users", func(ur chi.Router) {
+				ur.Use(auth.RequireAuth(deps.sessionStore))
+				ur.Post("/username", deps.usersHandler.SetUsername)
+				ur.Get("/me", deps.usersHandler.GetMe)
+				ur.Patch("/me", deps.usersHandler.UpdateMe)
+
+				ur.Group(func(lr chi.Router) {
+					lr.Use(auth.RequireOnboarded)
+					lr.Use(lookupLimiter.Middleware)
+					lr.Get("/lookup", deps.usersHandler.Lookup)
+				})
+			})
+		}
+	})
 
 	return r
 }
