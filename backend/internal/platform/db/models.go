@@ -8,6 +8,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AiProcessingState struct {
+	ConversationID        pgtype.UUID        `json:"conversation_id"`
+	LastProcessedSequence int64              `json:"last_processed_sequence"`
+	LastSuccessfulAt      pgtype.Timestamptz `json:"last_successful_at"`
+	ProcessingStatus      string             `json:"processing_status"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AiUsage struct {
+	ID             pgtype.UUID        `json:"id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	RequestType    string             `json:"request_type"`
+	TokenUsage     int32              `json:"token_usage"`
+	Status         string             `json:"status"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type Attachment struct {
 	ID             pgtype.UUID        `json:"id"`
 	MessageID      pgtype.UUID        `json:"message_id"`
@@ -17,6 +35,26 @@ type Attachment struct {
 	MimeType       string             `json:"mime_type"`
 	SizeBytes      int64              `json:"size_bytes"`
 	EncryptionMode string             `json:"encryption_mode"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type Category struct {
+	ID        pgtype.UUID        `json:"id"`
+	OwnerID   pgtype.UUID        `json:"owner_id"`
+	Name      string             `json:"name"`
+	Color     string             `json:"color"`
+	Icon      string             `json:"icon"`
+	IsDefault bool               `json:"is_default"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ConsentRecord struct {
+	ID             pgtype.UUID        `json:"id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	ConsentVersion int32              `json:"consent_version"`
+	Status         string             `json:"status"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -33,6 +71,13 @@ type Conversation struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ConversationCategory struct {
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	CategoryID     pgtype.UUID        `json:"category_id"`
+	AssignedAt     pgtype.Timestamptz `json:"assigned_at"`
+}
+
 type ConversationMember struct {
 	ID                pgtype.UUID        `json:"id"`
 	ConversationID    pgtype.UUID        `json:"conversation_id"`
@@ -42,6 +87,16 @@ type ConversationMember struct {
 	LeftAt            pgtype.Timestamptz `json:"left_at"`
 	ConsentStatus     string             `json:"consent_status"`
 	LastReadMessageID pgtype.UUID        `json:"last_read_message_id"`
+}
+
+type IntelligenceSnapshot struct {
+	ID                  pgtype.UUID        `json:"id"`
+	ConversationID      pgtype.UUID        `json:"conversation_id"`
+	StructuredPayload   []byte             `json:"structured_payload"`
+	Version             int32              `json:"version"`
+	SourceSequenceStart int64              `json:"source_sequence_start"`
+	SourceSequenceEnd   int64              `json:"source_sequence_end"`
+	GeneratedAt         pgtype.Timestamptz `json:"generated_at"`
 }
 
 type Invitation struct {
@@ -75,6 +130,21 @@ type OauthAccount struct {
 	Provider        string             `json:"provider"`
 	ProviderSubject string             `json:"provider_subject"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type ProcessingJob struct {
+	ID             pgtype.UUID        `json:"id"`
+	JobType        string             `json:"job_type"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	Payload        []byte             `json:"payload"`
+	Status         string             `json:"status"`
+	Attempts       int32              `json:"attempts"`
+	AvailableAt    pgtype.Timestamptz `json:"available_at"`
+	LockedUntil    pgtype.Timestamptz `json:"locked_until"`
+	LastErrorCode  string             `json:"last_error_code"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Session struct {
