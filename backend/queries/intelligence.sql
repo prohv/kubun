@@ -1,8 +1,30 @@
--- name: EnqueueProcessingJob :execrows
+-- name: UpsertPendingProcessingJob :one
 INSERT INTO processing_jobs (job_type, conversation_id, idempotency_key, payload, available_at)
 VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (conversation_id, idempotency_key) WHERE status IN ('pending', 'processing')
-DO NOTHING;
+ON CONFLICT (conversation_id, idempotency_key) WHERE status = 'pending'
+DO UPDATE SET
+    job_type = CASE
+        WHEN EXCLUDED.job_type = 'manual_refresh' THEN 'manual_refresh'
+        ELSE processing_jobs.job_type
+    END,
+    payload = CASE
+        WHEN EXCLUDED.job_type = 'manual_refresh' THEN EXCLUDED.payload
+        ELSE processing_jobs.payload
+    END,
+    available_at = CASE
+        WHEN EXCLUDED.available_at <= now() OR processing_jobs.available_at <= now()
+            THEN LEAST(processing_jobs.available_at, EXCLUDED.available_at)
+        ELSE GREATEST(processing_jobs.available_at, EXCLUDED.available_at)
+    END,
+    updated_at = now()
+RETURNING *;
+
+-- name: GetNextPendingAvailableAt :one
+SELECT available_at
+FROM processing_jobs
+WHERE status = 'pending' AND available_at > now()
+ORDER BY available_at ASC
+LIMIT 1;
 
 -- name: ClaimNextProcessingJob :one
 WITH next_job AS (
@@ -49,18 +71,23 @@ SELECT *
 FROM ai_processing_state
 WHERE conversation_id = $1;
 
--- name: UpsertAIProcessingState :one
+-- name: AdvanceAIProcessingCursor :one
 INSERT INTO ai_processing_state (
     conversation_id, last_processed_sequence, last_successful_at, processing_status, updated_at
 )
-VALUES ($1, $2, $3, $4, now())
+VALUES ($1, $2, now(), 'idle', now())
 ON CONFLICT (conversation_id) DO UPDATE
 SET
     last_processed_sequence = GREATEST(ai_processing_state.last_processed_sequence, EXCLUDED.last_processed_sequence),
-    last_successful_at = COALESCE(EXCLUDED.last_successful_at, ai_processing_state.last_successful_at),
-    processing_status = EXCLUDED.processing_status,
+    last_successful_at = now(),
+    processing_status = 'idle',
     updated_at = now()
 RETURNING *;
+
+-- name: GetIntelligenceSnapshot :one
+SELECT *
+FROM intelligence_snapshots
+WHERE conversation_id = $1;
 
 -- name: ListMessagesForAIProcessing :many
 SELECT
@@ -102,11 +129,19 @@ SELECT
     c.name AS conversation_name,
     c.ai_enabled,
     c.encryption_mode,
+    c.last_sequence AS latest_sequence,
     cc.category_id,
-    cat.name AS category_name,
-    aps.last_processed_sequence,
+    COALESCE(cat.name, '')::text AS category_name,
+    COALESCE(aps.last_processed_sequence, 0)::bigint AS last_processed_sequence,
     aps.last_successful_at,
-    aps.processing_status,
+    COALESCE((
+        SELECT pj.status
+        FROM processing_jobs pj
+        WHERE pj.conversation_id = c.id
+          AND pj.status IN ('pending', 'processing')
+        ORDER BY CASE pj.status WHEN 'processing' THEN 0 ELSE 1 END
+        LIMIT 1
+    ), 'idle')::text AS job_status,
     snap.id AS snapshot_id,
     snap.structured_payload,
     snap.version AS snapshot_version,
@@ -135,10 +170,18 @@ SELECT
     c.type AS conversation_type,
     c.name AS conversation_name,
     c.ai_enabled,
+    c.last_sequence AS latest_sequence,
     cc.category_id,
-    cat.name AS category_name,
-    aps.processing_status,
+    COALESCE(cat.name, '')::text AS category_name,
     aps.last_successful_at,
+    COALESCE((
+        SELECT pj.status
+        FROM processing_jobs pj
+        WHERE pj.conversation_id = c.id
+          AND pj.status IN ('pending', 'processing')
+        ORDER BY CASE pj.status WHEN 'processing' THEN 0 ELSE 1 END
+        LIMIT 1
+    ), 'idle')::text AS job_status,
     snap.id AS snapshot_id,
     snap.structured_payload,
     snap.version AS snapshot_version,
@@ -165,6 +208,9 @@ WHERE cm.user_id = $1
 ORDER BY snap.generated_at DESC
 LIMIT $2;
 
+-- name: AcquireUserAdvisoryLock :exec
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(user_id)::text, 0));
+
 -- name: InsertAIUsage :one
 INSERT INTO ai_usage (user_id, conversation_id, request_type, token_usage, status)
 VALUES ($1, $2, $3, $4, $5)
@@ -175,12 +221,12 @@ SELECT COUNT(*)::bigint AS used_count
 FROM ai_usage
 WHERE user_id = $1
   AND request_type = 'manual_refresh'
-  AND status IN ('succeeded', 'failed')
+  AND status IN ('queued', 'succeeded', 'failed')
   AND created_at >= now() - interval '24 hours';
 
 -- name: GetAIUsageSummaryLast24h :one
 SELECT
-    COUNT(*) FILTER (WHERE request_type = 'manual_refresh' AND status IN ('succeeded', 'failed'))::bigint AS manual_refresh_used,
+    COUNT(*) FILTER (WHERE request_type = 'manual_refresh' AND status IN ('queued', 'succeeded', 'failed'))::bigint AS manual_refresh_used,
     COALESCE(SUM(token_usage), 0)::bigint AS total_tokens_24h
 FROM ai_usage
 WHERE user_id = $1

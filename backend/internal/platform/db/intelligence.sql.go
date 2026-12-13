@@ -11,6 +11,47 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acquireUserAdvisoryLock = `-- name: AcquireUserAdvisoryLock :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+func (q *Queries) AcquireUserAdvisoryLock(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, acquireUserAdvisoryLock, userID)
+	return err
+}
+
+const advanceAIProcessingCursor = `-- name: AdvanceAIProcessingCursor :one
+INSERT INTO ai_processing_state (
+    conversation_id, last_processed_sequence, last_successful_at, processing_status, updated_at
+)
+VALUES ($1, $2, now(), 'idle', now())
+ON CONFLICT (conversation_id) DO UPDATE
+SET
+    last_processed_sequence = GREATEST(ai_processing_state.last_processed_sequence, EXCLUDED.last_processed_sequence),
+    last_successful_at = now(),
+    processing_status = 'idle',
+    updated_at = now()
+RETURNING conversation_id, last_processed_sequence, last_successful_at, processing_status, updated_at
+`
+
+type AdvanceAIProcessingCursorParams struct {
+	ConversationID        pgtype.UUID `json:"conversation_id"`
+	LastProcessedSequence int64       `json:"last_processed_sequence"`
+}
+
+func (q *Queries) AdvanceAIProcessingCursor(ctx context.Context, arg AdvanceAIProcessingCursorParams) (AiProcessingState, error) {
+	row := q.db.QueryRow(ctx, advanceAIProcessingCursor, arg.ConversationID, arg.LastProcessedSequence)
+	var i AiProcessingState
+	err := row.Scan(
+		&i.ConversationID,
+		&i.LastProcessedSequence,
+		&i.LastSuccessfulAt,
+		&i.ProcessingStatus,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const claimNextProcessingJob = `-- name: ClaimNextProcessingJob :one
 WITH next_job AS (
     SELECT id
@@ -72,7 +113,7 @@ SELECT COUNT(*)::bigint AS used_count
 FROM ai_usage
 WHERE user_id = $1
   AND request_type = 'manual_refresh'
-  AND status IN ('succeeded', 'failed')
+  AND status IN ('queued', 'succeeded', 'failed')
   AND created_at >= now() - interval '24 hours'
 `
 
@@ -81,35 +122,6 @@ func (q *Queries) CountManualRefreshesLast24h(ctx context.Context, userID pgtype
 	var used_count int64
 	err := row.Scan(&used_count)
 	return used_count, err
-}
-
-const enqueueProcessingJob = `-- name: EnqueueProcessingJob :execrows
-INSERT INTO processing_jobs (job_type, conversation_id, idempotency_key, payload, available_at)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (conversation_id, idempotency_key) WHERE status IN ('pending', 'processing')
-DO NOTHING
-`
-
-type EnqueueProcessingJobParams struct {
-	JobType        string             `json:"job_type"`
-	ConversationID pgtype.UUID        `json:"conversation_id"`
-	IdempotencyKey string             `json:"idempotency_key"`
-	Payload        []byte             `json:"payload"`
-	AvailableAt    pgtype.Timestamptz `json:"available_at"`
-}
-
-func (q *Queries) EnqueueProcessingJob(ctx context.Context, arg EnqueueProcessingJobParams) (int64, error) {
-	result, err := q.db.Exec(ctx, enqueueProcessingJob,
-		arg.JobType,
-		arg.ConversationID,
-		arg.IdempotencyKey,
-		arg.Payload,
-		arg.AvailableAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const failProcessingJob = `-- name: FailProcessingJob :one
@@ -177,7 +189,7 @@ func (q *Queries) GetAIProcessingState(ctx context.Context, conversationID pgtyp
 
 const getAIUsageSummaryLast24h = `-- name: GetAIUsageSummaryLast24h :one
 SELECT
-    COUNT(*) FILTER (WHERE request_type = 'manual_refresh' AND status IN ('succeeded', 'failed'))::bigint AS manual_refresh_used,
+    COUNT(*) FILTER (WHERE request_type = 'manual_refresh' AND status IN ('queued', 'succeeded', 'failed'))::bigint AS manual_refresh_used,
     COALESCE(SUM(token_usage), 0)::bigint AS total_tokens_24h
 FROM ai_usage
 WHERE user_id = $1
@@ -203,11 +215,19 @@ SELECT
     c.name AS conversation_name,
     c.ai_enabled,
     c.encryption_mode,
+    c.last_sequence AS latest_sequence,
     cc.category_id,
-    cat.name AS category_name,
-    aps.last_processed_sequence,
+    COALESCE(cat.name, '')::text AS category_name,
+    COALESCE(aps.last_processed_sequence, 0)::bigint AS last_processed_sequence,
     aps.last_successful_at,
-    aps.processing_status,
+    COALESCE((
+        SELECT pj.status
+        FROM processing_jobs pj
+        WHERE pj.conversation_id = c.id
+          AND pj.status IN ('pending', 'processing')
+        ORDER BY CASE pj.status WHEN 'processing' THEN 0 ELSE 1 END
+        LIMIT 1
+    ), 'idle')::text AS job_status,
     snap.id AS snapshot_id,
     snap.structured_payload,
     snap.version AS snapshot_version,
@@ -242,11 +262,12 @@ type GetConversationIntelligenceRow struct {
 	ConversationName      string             `json:"conversation_name"`
 	AiEnabled             bool               `json:"ai_enabled"`
 	EncryptionMode        string             `json:"encryption_mode"`
+	LatestSequence        int64              `json:"latest_sequence"`
 	CategoryID            pgtype.UUID        `json:"category_id"`
-	CategoryName          pgtype.Text        `json:"category_name"`
-	LastProcessedSequence pgtype.Int8        `json:"last_processed_sequence"`
+	CategoryName          string             `json:"category_name"`
+	LastProcessedSequence int64              `json:"last_processed_sequence"`
 	LastSuccessfulAt      pgtype.Timestamptz `json:"last_successful_at"`
-	ProcessingStatus      pgtype.Text        `json:"processing_status"`
+	JobStatus             string             `json:"job_status"`
 	SnapshotID            pgtype.UUID        `json:"snapshot_id"`
 	StructuredPayload     []byte             `json:"structured_payload"`
 	SnapshotVersion       pgtype.Int4        `json:"snapshot_version"`
@@ -264,11 +285,12 @@ func (q *Queries) GetConversationIntelligence(ctx context.Context, arg GetConver
 		&i.ConversationName,
 		&i.AiEnabled,
 		&i.EncryptionMode,
+		&i.LatestSequence,
 		&i.CategoryID,
 		&i.CategoryName,
 		&i.LastProcessedSequence,
 		&i.LastSuccessfulAt,
-		&i.ProcessingStatus,
+		&i.JobStatus,
 		&i.SnapshotID,
 		&i.StructuredPayload,
 		&i.SnapshotVersion,
@@ -277,6 +299,42 @@ func (q *Queries) GetConversationIntelligence(ctx context.Context, arg GetConver
 		&i.GeneratedAt,
 	)
 	return i, err
+}
+
+const getIntelligenceSnapshot = `-- name: GetIntelligenceSnapshot :one
+SELECT id, conversation_id, structured_payload, version, source_sequence_start, source_sequence_end, generated_at
+FROM intelligence_snapshots
+WHERE conversation_id = $1
+`
+
+func (q *Queries) GetIntelligenceSnapshot(ctx context.Context, conversationID pgtype.UUID) (IntelligenceSnapshot, error) {
+	row := q.db.QueryRow(ctx, getIntelligenceSnapshot, conversationID)
+	var i IntelligenceSnapshot
+	err := row.Scan(
+		&i.ID,
+		&i.ConversationID,
+		&i.StructuredPayload,
+		&i.Version,
+		&i.SourceSequenceStart,
+		&i.SourceSequenceEnd,
+		&i.GeneratedAt,
+	)
+	return i, err
+}
+
+const getNextPendingAvailableAt = `-- name: GetNextPendingAvailableAt :one
+SELECT available_at
+FROM processing_jobs
+WHERE status = 'pending' AND available_at > now()
+ORDER BY available_at ASC
+LIMIT 1
+`
+
+func (q *Queries) GetNextPendingAvailableAt(ctx context.Context) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getNextPendingAvailableAt)
+	var available_at pgtype.Timestamptz
+	err := row.Scan(&available_at)
+	return available_at, err
 }
 
 const insertAIUsage = `-- name: InsertAIUsage :one
@@ -320,10 +378,18 @@ SELECT
     c.type AS conversation_type,
     c.name AS conversation_name,
     c.ai_enabled,
+    c.last_sequence AS latest_sequence,
     cc.category_id,
-    cat.name AS category_name,
-    aps.processing_status,
+    COALESCE(cat.name, '')::text AS category_name,
     aps.last_successful_at,
+    COALESCE((
+        SELECT pj.status
+        FROM processing_jobs pj
+        WHERE pj.conversation_id = c.id
+          AND pj.status IN ('pending', 'processing')
+        ORDER BY CASE pj.status WHEN 'processing' THEN 0 ELSE 1 END
+        LIMIT 1
+    ), 'idle')::text AS job_status,
     snap.id AS snapshot_id,
     snap.structured_payload,
     snap.version AS snapshot_version,
@@ -362,10 +428,11 @@ type ListGlobalIntelligenceRow struct {
 	ConversationType    string             `json:"conversation_type"`
 	ConversationName    string             `json:"conversation_name"`
 	AiEnabled           bool               `json:"ai_enabled"`
+	LatestSequence      int64              `json:"latest_sequence"`
 	CategoryID          pgtype.UUID        `json:"category_id"`
-	CategoryName        pgtype.Text        `json:"category_name"`
-	ProcessingStatus    pgtype.Text        `json:"processing_status"`
+	CategoryName        string             `json:"category_name"`
 	LastSuccessfulAt    pgtype.Timestamptz `json:"last_successful_at"`
+	JobStatus           string             `json:"job_status"`
 	SnapshotID          pgtype.UUID        `json:"snapshot_id"`
 	StructuredPayload   []byte             `json:"structured_payload"`
 	SnapshotVersion     int32              `json:"snapshot_version"`
@@ -388,10 +455,11 @@ func (q *Queries) ListGlobalIntelligence(ctx context.Context, arg ListGlobalInte
 			&i.ConversationType,
 			&i.ConversationName,
 			&i.AiEnabled,
+			&i.LatestSequence,
 			&i.CategoryID,
 			&i.CategoryName,
-			&i.ProcessingStatus,
 			&i.LastSuccessfulAt,
+			&i.JobStatus,
 			&i.SnapshotID,
 			&i.StructuredPayload,
 			&i.SnapshotVersion,
@@ -477,45 +545,6 @@ func (q *Queries) ListMessagesForAIProcessing(ctx context.Context, arg ListMessa
 	return items, nil
 }
 
-const upsertAIProcessingState = `-- name: UpsertAIProcessingState :one
-INSERT INTO ai_processing_state (
-    conversation_id, last_processed_sequence, last_successful_at, processing_status, updated_at
-)
-VALUES ($1, $2, $3, $4, now())
-ON CONFLICT (conversation_id) DO UPDATE
-SET
-    last_processed_sequence = GREATEST(ai_processing_state.last_processed_sequence, EXCLUDED.last_processed_sequence),
-    last_successful_at = COALESCE(EXCLUDED.last_successful_at, ai_processing_state.last_successful_at),
-    processing_status = EXCLUDED.processing_status,
-    updated_at = now()
-RETURNING conversation_id, last_processed_sequence, last_successful_at, processing_status, updated_at
-`
-
-type UpsertAIProcessingStateParams struct {
-	ConversationID        pgtype.UUID        `json:"conversation_id"`
-	LastProcessedSequence int64              `json:"last_processed_sequence"`
-	LastSuccessfulAt      pgtype.Timestamptz `json:"last_successful_at"`
-	ProcessingStatus      string             `json:"processing_status"`
-}
-
-func (q *Queries) UpsertAIProcessingState(ctx context.Context, arg UpsertAIProcessingStateParams) (AiProcessingState, error) {
-	row := q.db.QueryRow(ctx, upsertAIProcessingState,
-		arg.ConversationID,
-		arg.LastProcessedSequence,
-		arg.LastSuccessfulAt,
-		arg.ProcessingStatus,
-	)
-	var i AiProcessingState
-	err := row.Scan(
-		&i.ConversationID,
-		&i.LastProcessedSequence,
-		&i.LastSuccessfulAt,
-		&i.ProcessingStatus,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const upsertIntelligenceSnapshot = `-- name: UpsertIntelligenceSnapshot :one
 INSERT INTO intelligence_snapshots (
     conversation_id, structured_payload, version, source_sequence_start, source_sequence_end, generated_at
@@ -556,6 +585,62 @@ func (q *Queries) UpsertIntelligenceSnapshot(ctx context.Context, arg UpsertInte
 		&i.SourceSequenceStart,
 		&i.SourceSequenceEnd,
 		&i.GeneratedAt,
+	)
+	return i, err
+}
+
+const upsertPendingProcessingJob = `-- name: UpsertPendingProcessingJob :one
+INSERT INTO processing_jobs (job_type, conversation_id, idempotency_key, payload, available_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (conversation_id, idempotency_key) WHERE status = 'pending'
+DO UPDATE SET
+    job_type = CASE
+        WHEN EXCLUDED.job_type = 'manual_refresh' THEN 'manual_refresh'
+        ELSE processing_jobs.job_type
+    END,
+    payload = CASE
+        WHEN EXCLUDED.job_type = 'manual_refresh' THEN EXCLUDED.payload
+        ELSE processing_jobs.payload
+    END,
+    available_at = CASE
+        WHEN EXCLUDED.available_at <= now() OR processing_jobs.available_at <= now()
+            THEN LEAST(processing_jobs.available_at, EXCLUDED.available_at)
+        ELSE GREATEST(processing_jobs.available_at, EXCLUDED.available_at)
+    END,
+    updated_at = now()
+RETURNING id, job_type, conversation_id, idempotency_key, payload, status, attempts, available_at, locked_until, last_error_code, created_at, updated_at
+`
+
+type UpsertPendingProcessingJobParams struct {
+	JobType        string             `json:"job_type"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	Payload        []byte             `json:"payload"`
+	AvailableAt    pgtype.Timestamptz `json:"available_at"`
+}
+
+func (q *Queries) UpsertPendingProcessingJob(ctx context.Context, arg UpsertPendingProcessingJobParams) (ProcessingJob, error) {
+	row := q.db.QueryRow(ctx, upsertPendingProcessingJob,
+		arg.JobType,
+		arg.ConversationID,
+		arg.IdempotencyKey,
+		arg.Payload,
+		arg.AvailableAt,
+	)
+	var i ProcessingJob
+	err := row.Scan(
+		&i.ID,
+		&i.JobType,
+		&i.ConversationID,
+		&i.IdempotencyKey,
+		&i.Payload,
+		&i.Status,
+		&i.Attempts,
+		&i.AvailableAt,
+		&i.LockedUntil,
+		&i.LastErrorCode,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
