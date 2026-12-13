@@ -26,18 +26,20 @@ func NewHandler(store Store, log *zap.Logger) *Handler {
 }
 
 type conversationSummaryResponse struct {
-	ID             string `json:"id"`
-	Type           string `json:"type"`
-	Name           string `json:"name"`
-	AvatarURL      string `json:"avatar_url"`
-	AIEnabled      bool   `json:"ai_enabled"`
-	EncryptionMode string `json:"encryption_mode"`
-	MyRole         string `json:"my_role"`
-	UnreadCount    int64  `json:"unread_count"`
-	PeerUsername   string `json:"peer_username,omitempty"`
-	PeerDisplay    string `json:"peer_display_name,omitempty"`
-	PeerAvatarURL  string `json:"peer_avatar_url,omitempty"`
-	UpdatedAt      string `json:"updated_at"`
+	ID             string  `json:"id"`
+	Type           string  `json:"type"`
+	Name           string  `json:"name"`
+	AvatarURL      string  `json:"avatar_url"`
+	AIEnabled      bool    `json:"ai_enabled"`
+	EncryptionMode string  `json:"encryption_mode"`
+	MyRole         string  `json:"my_role"`
+	UnreadCount    int64   `json:"unread_count"`
+	PeerUsername   string  `json:"peer_username,omitempty"`
+	PeerDisplay    string  `json:"peer_display_name,omitempty"`
+	PeerAvatarURL  string  `json:"peer_avatar_url,omitempty"`
+	CategoryID     *string `json:"category_id,omitempty"`
+	CategoryName   string  `json:"category_name,omitempty"`
+	UpdatedAt      string  `json:"updated_at"`
 }
 
 type conversationDetailResponse struct {
@@ -68,6 +70,11 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 
 	out := make([]conversationSummaryResponse, 0, len(rows))
 	for _, row := range rows {
+		var catID *string
+		if row.CategoryID.Valid {
+			s := row.CategoryID.String()
+			catID = &s
+		}
 		out = append(out, conversationSummaryResponse{
 			ID:             row.ID.String(),
 			Type:           row.Type,
@@ -80,6 +87,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			PeerUsername:   row.PeerUsername,
 			PeerDisplay:    row.PeerDisplayName,
 			PeerAvatarURL:  row.PeerAvatarUrl,
+			CategoryID:     catID,
+			CategoryName:   row.CategoryName,
 			UpdatedAt:      row.UpdatedAt.Time.UTC().Format("2006-01-02T15:04:05Z07:00"),
 		})
 	}

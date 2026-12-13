@@ -3,6 +3,7 @@ package messages
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -10,6 +11,20 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kubun/kubun/backend/internal/platform/db"
 )
+
+const (
+	// OutboxDebounceDelay is the quiet-period debounce before background AI runs.
+	OutboxDebounceDelay = 5 * time.Minute
+	// OutboxCeilingMessages pins a conversation job to immediate flush after N unprocessed messages.
+	OutboxCeilingMessages int64 = 25
+	// DefaultOutboxIdempotencyKey coalesces background incremental runs per conversation.
+	DefaultOutboxIdempotencyKey = "incremental"
+)
+
+// JobScheduler notifies the in-process worker of a debounced or immediate conversation job.
+type JobScheduler interface {
+	Schedule(conversationID pgtype.UUID, delay time.Duration)
+}
 
 var (
 	ErrNotFound       = errors.New("not found")
@@ -30,13 +45,26 @@ type Store interface {
 
 // PGStore implements Store using pgxpool and sqlc.
 type PGStore struct {
-	pool    *pgxpool.Pool
-	queries *db.Queries
+	pool      *pgxpool.Pool
+	queries   *db.Queries
+	scheduler JobScheduler
 }
 
 // NewPGStore constructs a PostgreSQL-backed message Store.
-func NewPGStore(pool *pgxpool.Pool) *PGStore {
-	return &PGStore{pool: pool, queries: db.New(pool)}
+func NewPGStore(pool *pgxpool.Pool, schedulers ...JobScheduler) *PGStore {
+	var sched JobScheduler
+	if len(schedulers) > 0 {
+		sched = schedulers[0]
+	}
+	return &PGStore{pool: pool, queries: db.New(pool), scheduler: sched}
+}
+
+// computeOutboxDelay returns 0 when unprocessed messages hit the ceiling, otherwise OutboxDebounceDelay.
+func computeOutboxDelay(newSeq, lastProcessedSeq int64) time.Duration {
+	if newSeq-lastProcessedSeq >= OutboxCeilingMessages {
+		return 0
+	}
+	return OutboxDebounceDelay
 }
 
 func (s *PGStore) ListMessages(ctx context.Context, conversationID, userID pgtype.UUID, beforeSeq int64) ([]db.ListMessagesBeforeRow, error) {
@@ -65,10 +93,11 @@ func (s *PGStore) SendMessage(ctx context.Context, conversationID, senderID pgty
 
 	q := s.queries.WithTx(tx)
 
-	if _, err := q.GetConversationForMember(ctx, db.GetConversationForMemberParams{
+	conv, err := q.GetConversationForMember(ctx, db.GetConversationForMemberParams{
 		ID:     conversationID,
 		UserID: senderID,
-	}); err != nil {
+	})
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return db.Message{}, nil, ErrNotFound
 		}
@@ -105,6 +134,34 @@ func (s *PGStore) SendMessage(ctx context.Context, conversationID, senderID pgty
 		return db.Message{}, nil, err
 	}
 
+	var (
+		shouldSchedule bool
+		scheduleDelay  time.Duration
+	)
+	if conv.AiEnabled && conv.EncryptionMode != "e2ee" {
+		var lastProcessedSeq int64
+		state, err := q.GetAIProcessingState(ctx, conversationID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return db.Message{}, nil, err
+		}
+		if err == nil {
+			lastProcessedSeq = state.LastProcessedSequence
+		}
+
+		scheduleDelay = computeOutboxDelay(msg.SequenceNumber, lastProcessedSeq)
+		availableAt := time.Now().UTC().Add(scheduleDelay)
+		if _, err := q.UpsertPendingProcessingJob(ctx, db.UpsertPendingProcessingJobParams{
+			JobType:        "incremental_intelligence",
+			ConversationID: conversationID,
+			IdempotencyKey: DefaultOutboxIdempotencyKey,
+			Payload:        []byte("{}"),
+			AvailableAt:    pgtype.Timestamptz{Time: availableAt, Valid: true},
+		}); err != nil {
+			return db.Message{}, nil, err
+		}
+		shouldSchedule = true
+	}
+
 	memberIDs, err := q.ListActiveMemberIDs(ctx, conversationID)
 	if err != nil {
 		return db.Message{}, nil, err
@@ -112,6 +169,9 @@ func (s *PGStore) SendMessage(ctx context.Context, conversationID, senderID pgty
 
 	if err := tx.Commit(ctx); err != nil {
 		return db.Message{}, nil, err
+	}
+	if shouldSchedule && s.scheduler != nil {
+		s.scheduler.Schedule(conversationID, scheduleDelay)
 	}
 	return msg, memberIDs, nil
 }

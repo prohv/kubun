@@ -55,6 +55,17 @@ export function useRealtimeSync(userId: string | undefined): void {
               queryKey: messagesQueryKey(parsed.payload.conversation_id),
               refetchType: 'none',
             })
+          } else if (
+            parsed.type === 'conversation.intelligence_updated' ||
+            parsed.type === 'conversation.ai_updated' ||
+            parsed.type === 'conversation.consent_updated'
+          ) {
+            void qc.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+            void qc.invalidateQueries({
+              queryKey: ['intelligence', 'conversation', parsed.payload.conversation_id],
+            })
+            void qc.invalidateQueries({ queryKey: ['ai-settings', parsed.payload.conversation_id] })
+            void qc.invalidateQueries({ queryKey: ['intelligence', 'global'] })
           }
         } catch {
           // Ignore malformed frames.

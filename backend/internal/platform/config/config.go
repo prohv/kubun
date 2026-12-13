@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -25,8 +26,9 @@ type Config struct {
 	AWSRegion          string `env:"AWS_REGION" envDefault:"us-east-2"`
 	S3BucketName       string `env:"S3_BUCKET_NAME" envDefault:"kubun-media"`
 
-	GeminiAPIKey string `env:"GEMINI_API_KEY" envDefault:""`
-	GeminiModel  string `env:"GEMINI_MODEL" envDefault:"gemini-2.5-flash"`
+	GeminiAPIKey  string        `env:"GEMINI_API_KEY" envDefault:""`
+	GeminiModel   string        `env:"GEMINI_MODEL" envDefault:"gemini-2.5-flash"`
+	GeminiTimeout time.Duration `env:"GEMINI_TIMEOUT" envDefault:"30s"`
 }
 
 // Load parses environment variables into a validated Config struct.

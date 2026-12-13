@@ -47,10 +47,14 @@ SELECT
     GREATEST(c.last_sequence - COALESCE(read_msg.sequence_number, 0), 0)::bigint AS unread_count,
     COALESCE(peer.username, '')::text AS peer_username,
     COALESCE(peer.display_name, '')::text AS peer_display_name,
-    COALESCE(peer.avatar_url, '')::text AS peer_avatar_url
+    COALESCE(peer.avatar_url, '')::text AS peer_avatar_url,
+    cc.category_id,
+    COALESCE(cat.name, '')::text AS category_name
 FROM conversations c
 JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = $1 AND m.left_at IS NULL
 LEFT JOIN messages read_msg ON read_msg.id = m.last_read_message_id
+LEFT JOIN conversation_categories cc ON cc.conversation_id = c.id AND cc.user_id = $1
+LEFT JOIN categories cat ON cat.id = cc.category_id
 LEFT JOIN LATERAL (
     SELECT u.username, u.display_name, u.avatar_url
     FROM conversation_members pm

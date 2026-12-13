@@ -7,17 +7,16 @@
 ## 1. Data Flow
 
 ```text
-  [React + Vite SPA] ──(HTTPS + Cookie / WS)──▶ [Go API (chi)]
-         │                                           │       │
-   (PostHog EU,                                      │       ▼
+  [React + Vite SPA] ──(HTTPS + Cookie / WS)──▶ [Go API + In-Process Worker (chi)]
+         │                                           │       │             │
+   (PostHog EU,                                      │       ▼             │
     no message PII)                                  │  [Neon S3 (kubun-media)]
                                                      │   (private, presigned URLs)
-                                                     ▼
-                                            [Neon PostgreSQL]
-                                             (source of truth)
-                                                     ▲
-                                                     │ (FOR UPDATE SKIP LOCKED)
-  [Google Gemini API] ◀──(Redacted Batch)── [Go Worker]
+                                                     ▼                     │
+                                            [Neon PostgreSQL] ◀────────────┘
+                                             (source of truth / SKIP LOCKED)
+                                                                   │
+  [Google Gemini API] ◀──(Redacted Batch, 0 DB locks held)─────────┘
 ```
 
 ---
@@ -34,15 +33,10 @@
                      [ai_enabled=false]
 
   AI Processing Job (Phase 2)
-    [pending] ──(worker lease)──▶ [processing] ──(valid JSON)──▶ [completed] (advance cursor)
-                                       │
-                             (error / timeout)
-                                       ▼
-                          [failed] ──(retries < max)──▶ [pending] (backoff)
-                              │
-                        (retries >= max)
-                              ▼
-                       [dead_lettered] (previous snapshot preserved)
+    [pending] ──(SKIP LOCKED + lease)──▶ [processing] ──(valid JSON)──▶ [completed] (advance cursor)
+         ▲                                    │
+         │ (backoff or stale lock)            │ (error / attempts < max)
+         └────────────────────────────────────┴──(attempts >= max)──▶ [dead_letter] (keep old snapshot)
 ```
 
 ---

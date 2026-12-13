@@ -14,8 +14,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/kubun/kubun/backend/internal/ai"
 	"github.com/kubun/kubun/backend/internal/auth"
+	"github.com/kubun/kubun/backend/internal/categories"
+	"github.com/kubun/kubun/backend/internal/consent"
 	"github.com/kubun/kubun/backend/internal/conversations"
+	"github.com/kubun/kubun/backend/internal/intelligence"
 	"github.com/kubun/kubun/backend/internal/invitations"
 	"github.com/kubun/kubun/backend/internal/messages"
 	"github.com/kubun/kubun/backend/internal/platform/config"
@@ -25,6 +29,7 @@ import (
 	"github.com/kubun/kubun/backend/internal/platform/logger"
 	"github.com/kubun/kubun/backend/internal/platform/ratelimit"
 	"github.com/kubun/kubun/backend/internal/users"
+	"github.com/kubun/kubun/backend/internal/worker"
 	"github.com/kubun/kubun/backend/internal/ws"
 	"go.uber.org/zap"
 )
@@ -84,7 +89,24 @@ func main() {
 	conversationsHandler := conversations.NewHandler(conversations.NewPGStore(pool), log)
 	invitationsHandler := invitations.NewHandler(invitations.NewPGStore(pool), log)
 	wsHub := ws.NewHub(cfg.FrontendOrigin, log)
-	messagesHandler := messages.NewHandler(messages.NewPGStore(pool), wsHub, log)
+
+	var aiProvider ai.AIProvider
+	if strings.TrimSpace(cfg.GeminiAPIKey) != "" {
+		gp, err := ai.NewGeminiProvider(ctx, cfg.GeminiAPIKey, cfg.GeminiModel, cfg.GeminiTimeout, log)
+		if err != nil {
+			log.Error("failed to initialize gemini provider", zap.Error(err))
+			os.Exit(1)
+		}
+		aiProvider = gp
+	}
+
+	aiWorker := worker.New(worker.NewPGStore(pool), aiProvider, wsHub, log)
+	aiWorker.Start(ctx)
+
+	messagesHandler := messages.NewHandler(messages.NewPGStore(pool, aiWorker), wsHub, log)
+	categoriesHandler := categories.NewHandler(queries, log)
+	consentHandler := consent.NewHandler(consent.NewPGStore(pool), wsHub, log)
+	intelligenceHandler := intelligence.NewHandler(intelligence.NewPGStore(pool), aiWorker, log)
 
 	deps := routerDeps{
 		log:                  log,
@@ -97,6 +119,9 @@ func main() {
 		conversationsHandler: conversationsHandler,
 		invitationsHandler:   invitationsHandler,
 		messagesHandler:      messagesHandler,
+		categoriesHandler:    categoriesHandler,
+		consentHandler:       consentHandler,
+		intelligenceHandler:  intelligenceHandler,
 		wsHub:                wsHub,
 	}
 
@@ -126,6 +151,7 @@ func main() {
 		log.Error("api server forced shutdown", zap.Error(err))
 		os.Exit(1)
 	}
+	aiWorker.Wait()
 	log.Warn("api server stopped")
 }
 
@@ -140,6 +166,9 @@ type routerDeps struct {
 	conversationsHandler *conversations.Handler
 	invitationsHandler   *invitations.Handler
 	messagesHandler      *messages.Handler
+	categoriesHandler    *categories.Handler
+	consentHandler       *consent.Handler
+	intelligenceHandler  *intelligence.Handler
 	wsHub                *ws.Hub
 }
 
@@ -226,6 +255,42 @@ func newRouter(deps routerDeps) http.Handler {
 					cr.Post("/{id}/read", deps.messagesHandler.MarkRead)
 					cr.Get("/{id}/unread", deps.messagesHandler.GetUnread)
 				}
+
+				if deps.categoriesHandler != nil {
+					cr.Put("/{id}/category", deps.categoriesHandler.Assign)
+					cr.Delete("/{id}/category", deps.categoriesHandler.Clear)
+				}
+
+				if deps.consentHandler != nil {
+					cr.Get("/{id}/ai-settings", deps.consentHandler.GetAISettings)
+					cr.Patch("/{id}/ai-settings", deps.consentHandler.UpdateAISettings)
+					cr.Post("/{id}/consent", deps.consentHandler.RecordConsent)
+				}
+
+				if deps.intelligenceHandler != nil {
+					cr.Get("/{id}/intelligence", deps.intelligenceHandler.GetConversation)
+					cr.Post("/{id}/intelligence/refresh", deps.intelligenceHandler.Refresh)
+				}
+			})
+		}
+
+		if deps.intelligenceHandler != nil {
+			api.Route("/intelligence", func(intr chi.Router) {
+				intr.Use(auth.RequireAuth(deps.sessionStore))
+				intr.Use(auth.RequireOnboarded)
+				intr.Get("/global", deps.intelligenceHandler.GetGlobal)
+				intr.Get("/usage", deps.intelligenceHandler.GetUsage)
+			})
+		}
+
+		if deps.categoriesHandler != nil {
+			api.Route("/categories", func(catr chi.Router) {
+				catr.Use(auth.RequireAuth(deps.sessionStore))
+				catr.Use(auth.RequireOnboarded)
+				catr.Get("/", deps.categoriesHandler.List)
+				catr.Post("/", deps.categoriesHandler.Create)
+				catr.Patch("/{id}", deps.categoriesHandler.Update)
+				catr.Delete("/{id}", deps.categoriesHandler.Delete)
 			})
 		}
 
