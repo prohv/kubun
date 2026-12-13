@@ -23,6 +23,7 @@
 - `apps/web/src/features/auth/types.ts`, `useSession.ts`, `LoginPage.tsx`, `OnboardingPage.tsx`: Google OAuth + Zod username onboarding
 - `apps/web/src/features/conversations/types.ts`, `api.ts`, `ConversationSidebar.tsx`, `WorkspaceShell.tsx`, `NewGroupModal.tsx`, `JoinInviteModal.tsx`, `GroupInfoPanel.tsx`: responsive conversations, DM lookup, groups, RBAC, and invite UI
 - `apps/web/src/features/messaging/types.ts`, `api.ts`, `MessageTimeline.tsx`, `useRealtimeSync.ts`: cursor-paginated chat timeline, edit/delete, read state, and WebSocket live sync
+- `apps/web/src/features/intelligence/types.ts`, `api.ts`, `SnapshotSections.tsx`, `GlobalIntelligenceView.tsx`, `ContextualIntelligencePanel.tsx`, `Intelligence.test.tsx`: global & contextual intelligence UI, category filter/management, consent/AI toggles, and refresh quota polling
 - `apps/web/src/index.css`: Tailwind v4 `@import "tailwindcss";`
 - `apps/web/src/vite-env.d.ts`: ambient `*.css` and `ImportMetaEnv` declarations
 - `apps/web/src/lib/analytics.ts`: `initAnalytics()`, `identifyUser()`, `trackEvent()`, `resetAnalytics()` (PostHog, privacy-safe)

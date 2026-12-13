@@ -62,7 +62,7 @@ export function GlobalIntelligenceView({ onSelectConversation }: GlobalIntellige
         >
           All
         </button>
-        {categories.data?.categories.map((cat) => (
+        {categories.data?.categories?.map((cat) => (
           <div key={cat.id} className="flex items-center gap-1">
             <button
               type="button"
@@ -116,14 +116,14 @@ export function GlobalIntelligenceView({ onSelectConversation }: GlobalIntellige
         <p className="text-xs text-red-400">Failed to load global intelligence.</p>
       )}
 
-      {!globalIntel.isLoading && globalIntel.data?.items.length === 0 && (
+      {!globalIntel.isLoading && (globalIntel.data?.items?.length ?? 0) === 0 && (
         <div className="rounded border border-slate-800 p-4 text-xs text-slate-400">
           No intelligence snapshots yet for this filter. Enable AI and grant consent in a conversation to see insights here.
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        {globalIntel.data?.items.map((item) => (
+        {globalIntel.data?.items?.map((item) => (
           <section
             key={item.conversation_id}
             className="flex flex-col justify-between gap-3 rounded border border-slate-800 p-3"
