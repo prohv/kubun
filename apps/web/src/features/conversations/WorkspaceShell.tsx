@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { AuthUser } from '../auth/types'
+import { MessageTimeline } from '../messaging/MessageTimeline'
 import { useConversations } from './api'
 import { ConversationSidebar } from './ConversationSidebar'
 import { GroupInfoPanel } from './GroupInfoPanel'
@@ -82,9 +83,7 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
             </header>
 
             <div className="flex flex-1 min-h-0 flex-col md:flex-row">
-              <div className="flex flex-1 items-center justify-center p-6 text-sm text-slate-400">
-                Messaging & WebSocket timeline will connect here in Slice 4.
-              </div>
+              <MessageTimeline conversationId={active.id} currentUserId={user.id} />
               {active.type === 'group' && showGroupInfo && (
                 <GroupInfoPanel
                   conversation={active}
