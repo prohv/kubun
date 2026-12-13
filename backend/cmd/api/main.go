@@ -17,6 +17,7 @@ import (
 	"github.com/kubun/kubun/backend/internal/auth"
 	"github.com/kubun/kubun/backend/internal/conversations"
 	"github.com/kubun/kubun/backend/internal/invitations"
+	"github.com/kubun/kubun/backend/internal/messages"
 	"github.com/kubun/kubun/backend/internal/platform/config"
 	"github.com/kubun/kubun/backend/internal/platform/database"
 	"github.com/kubun/kubun/backend/internal/platform/db"
@@ -81,6 +82,7 @@ func main() {
 	usersHandler := users.NewHandler(queries, log)
 	conversationsHandler := conversations.NewHandler(conversations.NewPGStore(pool), log)
 	invitationsHandler := invitations.NewHandler(invitations.NewPGStore(pool), log)
+	messagesHandler := messages.NewHandler(messages.NewPGStore(pool), nil, log)
 
 	deps := routerDeps{
 		log:                  log,
@@ -92,6 +94,7 @@ func main() {
 		usersHandler:         usersHandler,
 		conversationsHandler: conversationsHandler,
 		invitationsHandler:   invitationsHandler,
+		messagesHandler:      messagesHandler,
 	}
 
 	srv := &http.Server{
@@ -133,6 +136,7 @@ type routerDeps struct {
 	usersHandler         *users.Handler
 	conversationsHandler *conversations.Handler
 	invitationsHandler   *invitations.Handler
+	messagesHandler      *messages.Handler
 }
 
 func newRouter(deps routerDeps) http.Handler {
@@ -150,6 +154,7 @@ func newRouter(deps routerDeps) http.Handler {
 
 	authLimiter := ratelimit.New(30, time.Minute)
 	lookupLimiter := ratelimit.New(60, time.Minute)
+	msgSendLimiter := ratelimit.New(60, time.Minute)
 
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Use(auth.CSRFMiddleware(deps.frontendOrigin))
@@ -201,6 +206,22 @@ func newRouter(deps routerDeps) http.Handler {
 					cr.Get("/{id}/invitations", deps.invitationsHandler.List)
 					cr.Post("/{id}/invitations", deps.invitationsHandler.Create)
 				}
+
+				if deps.messagesHandler != nil {
+					cr.Get("/{id}/messages", deps.messagesHandler.List)
+					cr.With(msgSendLimiter.Middleware).Post("/{id}/messages", deps.messagesHandler.Send)
+					cr.Post("/{id}/read", deps.messagesHandler.MarkRead)
+					cr.Get("/{id}/unread", deps.messagesHandler.GetUnread)
+				}
+			})
+		}
+
+		if deps.messagesHandler != nil {
+			api.Route("/messages", func(mr chi.Router) {
+				mr.Use(auth.RequireAuth(deps.sessionStore))
+				mr.Use(auth.RequireOnboarded)
+				mr.Patch("/{id}", deps.messagesHandler.Edit)
+				mr.Delete("/{id}", deps.messagesHandler.Delete)
 			})
 		}
 

@@ -33,6 +33,7 @@ type conversationSummaryResponse struct {
 	AIEnabled      bool   `json:"ai_enabled"`
 	EncryptionMode string `json:"encryption_mode"`
 	MyRole         string `json:"my_role"`
+	UnreadCount    int64  `json:"unread_count"`
 	PeerUsername   string `json:"peer_username,omitempty"`
 	PeerDisplay    string `json:"peer_display_name,omitempty"`
 	PeerAvatarURL  string `json:"peer_avatar_url,omitempty"`
@@ -75,6 +76,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			AIEnabled:      row.AiEnabled,
 			EncryptionMode: row.EncryptionMode,
 			MyRole:         row.MyRole,
+			UnreadCount:    row.UnreadCount,
 			PeerUsername:   row.PeerUsername,
 			PeerDisplay:    row.PeerDisplayName,
 			PeerAvatarURL:  row.PeerAvatarUrl,
