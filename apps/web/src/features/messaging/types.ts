@@ -19,7 +19,12 @@ export interface MessagesPage {
   next_before_seq: number | null
 }
 
-export interface WSEvent {
-  type: 'message.created' | 'message.updated' | 'message.deleted'
-  payload: MessageItem
-}
+export type WSEvent =
+  | {
+      type: 'message.created' | 'message.updated' | 'message.deleted'
+      payload: MessageItem
+    }
+  | {
+      type: 'conversation.intelligence_updated' | 'conversation.ai_updated' | 'conversation.consent_updated'
+      payload: { conversation_id: string }
+    }

@@ -17,6 +17,8 @@ export interface ConversationSummary {
   peer_username?: string
   peer_display_name?: string
   peer_avatar_url?: string
+  category_id?: string | null
+  category_name?: string
   updated_at: string
 }
 
