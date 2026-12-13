@@ -8,5 +8,9 @@
     "lint:web": "pnpm --filter web lint",
     "typecheck:web": "pnpm --filter web typecheck",
     "test:web": "pnpm --filter web test -- --run"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0"
   }
 }

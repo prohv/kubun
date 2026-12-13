@@ -1,0 +1,19 @@
+# Incremental lint & format on staged files
+pnpm exec lint-staged
+
+# Incremental frontend typecheck when apps/web files are staged
+if git diff --cached --name-only --diff-filter=ACMR | grep -q '^apps/web/'; then
+  pnpm --filter web typecheck
+fi
+
+# Incremental Go format & vet when backend/*.go files are staged
+STAGED_GO=$(git diff --cached --name-only --diff-filter=ACMR -- 'backend/*.go' 'backend/**/*.go')
+if [ -n "$STAGED_GO" ]; then
+  gofmt -w $STAGED_GO
+  git add $STAGED_GO
+
+  GO_PKGS=$(echo "$STAGED_GO" | sed 's|^backend/|./|' | xargs -r dirname | sort -u | tr '\n' ' ')
+  if [ -n "$GO_PKGS" ]; then
+    (cd backend && go vet $GO_PKGS)
+  fi
+fi

@@ -1,0 +1,8 @@
+# Full frontend build, lint, typecheck, and test gate
+pnpm --filter web typecheck
+pnpm --filter web lint
+pnpm --filter web test -- --run
+pnpm --filter web build
+
+# Full backend race-detector test and build gate
+(cd backend && go test -race ./... && go build ./...)
