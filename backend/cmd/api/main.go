@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/kubun/kubun/backend/internal/auth"
 	"github.com/kubun/kubun/backend/internal/categories"
+	"github.com/kubun/kubun/backend/internal/consent"
 	"github.com/kubun/kubun/backend/internal/conversations"
 	"github.com/kubun/kubun/backend/internal/invitations"
 	"github.com/kubun/kubun/backend/internal/messages"
@@ -87,6 +88,7 @@ func main() {
 	wsHub := ws.NewHub(cfg.FrontendOrigin, log)
 	messagesHandler := messages.NewHandler(messages.NewPGStore(pool), wsHub, log)
 	categoriesHandler := categories.NewHandler(queries, log)
+	consentHandler := consent.NewHandler(consent.NewPGStore(pool), wsHub, log)
 
 	deps := routerDeps{
 		log:                  log,
@@ -100,6 +102,7 @@ func main() {
 		invitationsHandler:   invitationsHandler,
 		messagesHandler:      messagesHandler,
 		categoriesHandler:    categoriesHandler,
+		consentHandler:       consentHandler,
 		wsHub:                wsHub,
 	}
 
@@ -144,6 +147,7 @@ type routerDeps struct {
 	invitationsHandler   *invitations.Handler
 	messagesHandler      *messages.Handler
 	categoriesHandler    *categories.Handler
+	consentHandler       *consent.Handler
 	wsHub                *ws.Hub
 }
 
@@ -234,6 +238,12 @@ func newRouter(deps routerDeps) http.Handler {
 				if deps.categoriesHandler != nil {
 					cr.Put("/{id}/category", deps.categoriesHandler.Assign)
 					cr.Delete("/{id}/category", deps.categoriesHandler.Clear)
+				}
+
+				if deps.consentHandler != nil {
+					cr.Get("/{id}/ai-settings", deps.consentHandler.GetAISettings)
+					cr.Patch("/{id}/ai-settings", deps.consentHandler.UpdateAISettings)
+					cr.Post("/{id}/consent", deps.consentHandler.RecordConsent)
 				}
 			})
 		}
