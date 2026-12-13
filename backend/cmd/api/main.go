@@ -1,0 +1,280 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/kubun/kubun/backend/internal/auth"
+	"github.com/kubun/kubun/backend/internal/conversations"
+	"github.com/kubun/kubun/backend/internal/invitations"
+	"github.com/kubun/kubun/backend/internal/messages"
+	"github.com/kubun/kubun/backend/internal/platform/config"
+	"github.com/kubun/kubun/backend/internal/platform/database"
+	"github.com/kubun/kubun/backend/internal/platform/db"
+	"github.com/kubun/kubun/backend/internal/platform/httpx"
+	"github.com/kubun/kubun/backend/internal/platform/logger"
+	"github.com/kubun/kubun/backend/internal/platform/ratelimit"
+	"github.com/kubun/kubun/backend/internal/users"
+	"github.com/kubun/kubun/backend/internal/ws"
+	"go.uber.org/zap"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to load config: %v\n", err)
+		os.Exit(1)
+	}
+
+	log, err := logger.New(cfg.AppEnv, cfg.LogLevel)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
+		os.Exit(1)
+	}
+	defer func() { _ = log.Sync() }()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := database.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Error("failed to connect to database", zap.Error(err))
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	if err := database.MigrateUp(ctx, pool); err != nil {
+		log.Error("failed to run database migrations", zap.Error(err))
+		os.Exit(1)
+	}
+
+	isProd := strings.EqualFold(cfg.AppEnv, "production")
+	var oidcProvider auth.OIDCProvider
+	if cfg.GoogleClientID != "" && cfg.GoogleClientSecret != "" {
+		gp, err := auth.NewGoogleOIDCProvider(ctx, cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.GoogleRedirectURL)
+		if err != nil {
+			log.Error("failed to initialize google oidc provider", zap.Error(err))
+			os.Exit(1)
+		}
+		oidcProvider = gp
+	} else {
+		log.Warn("google oauth disabled: GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET not set")
+	}
+
+	queries := db.New(pool)
+	authHandler := auth.NewHandler(
+		auth.NewPGAuthRepository(pool),
+		oidcProvider,
+		log,
+		cfg.SessionSecret,
+		cfg.FrontendOrigin,
+		isProd,
+	)
+	usersHandler := users.NewHandler(queries, log)
+	conversationsHandler := conversations.NewHandler(conversations.NewPGStore(pool), log)
+	invitationsHandler := invitations.NewHandler(invitations.NewPGStore(pool), log)
+	wsHub := ws.NewHub(cfg.FrontendOrigin, log)
+	messagesHandler := messages.NewHandler(messages.NewPGStore(pool), wsHub, log)
+
+	deps := routerDeps{
+		log:                  log,
+		appEnv:               cfg.AppEnv,
+		frontendOrigin:       cfg.FrontendOrigin,
+		readyCheck:           func(c context.Context) error { return pool.Ping(c) },
+		sessionStore:         queries,
+		authHandler:          authHandler,
+		usersHandler:         usersHandler,
+		conversationsHandler: conversationsHandler,
+		invitationsHandler:   invitationsHandler,
+		messagesHandler:      messagesHandler,
+		wsHub:                wsHub,
+	}
+
+	srv := &http.Server{
+		Addr:              fmt.Sprintf(":%d", cfg.APIPort),
+		Handler:           newRouter(deps),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go func() {
+		log.Warn("api server starting", zap.Int("port", cfg.APIPort), zap.String("env", cfg.AppEnv))
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("api server failed", zap.Error(err))
+			os.Exit(1)
+		}
+	}()
+
+	<-ctx.Done()
+	log.Warn("api server shutting down")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Error("api server forced shutdown", zap.Error(err))
+		os.Exit(1)
+	}
+	log.Warn("api server stopped")
+}
+
+type routerDeps struct {
+	log                  *zap.Logger
+	appEnv               string
+	frontendOrigin       string
+	readyCheck           func(context.Context) error
+	sessionStore         auth.SessionStore
+	authHandler          *auth.Handler
+	usersHandler         *users.Handler
+	conversationsHandler *conversations.Handler
+	invitationsHandler   *invitations.Handler
+	messagesHandler      *messages.Handler
+	wsHub                *ws.Hub
+}
+
+func newRouter(deps routerDeps) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(httpx.SecurityHeaders)
+	r.Use(httpx.CORSMiddleware(deps.frontendOrigin))
+	r.Use(logger.HTTPMiddleware(deps.log, deps.appEnv))
+	r.Use(middleware.Recoverer)
+
+	r.Get("/healthz", healthHandler)
+	r.Get("/readyz", readyHandler(deps.readyCheck))
+
+	authLimiter := ratelimit.New(30, time.Minute)
+	lookupLimiter := ratelimit.New(60, time.Minute)
+	msgSendLimiter := ratelimit.New(60, time.Minute)
+
+	// Long-lived WebSocket endpoint (must not use HTTP request timeout middleware).
+	if deps.wsHub != nil {
+		r.Group(func(wr chi.Router) {
+			wr.Use(auth.RequireAuth(deps.sessionStore))
+			wr.Use(auth.RequireOnboarded)
+			wr.Get("/api/v1/ws", deps.wsHub.ServeHTTP)
+		})
+	}
+
+	r.Route("/api/v1", func(api chi.Router) {
+		api.Use(middleware.Timeout(30 * time.Second))
+		api.Use(auth.CSRFMiddleware(deps.frontendOrigin))
+
+		if deps.authHandler != nil {
+			api.Route("/auth", func(ar chi.Router) {
+				ar.Use(authLimiter.Middleware)
+				ar.Get("/google", deps.authHandler.GoogleLogin)
+				ar.Get("/google/callback", deps.authHandler.GoogleCallback)
+				ar.Post("/logout", deps.authHandler.Logout)
+
+				ar.Group(func(pr chi.Router) {
+					pr.Use(auth.RequireAuth(deps.sessionStore))
+					pr.Get("/session", deps.authHandler.GetSession)
+				})
+			})
+		}
+
+		if deps.usersHandler != nil {
+			api.Route("/users", func(ur chi.Router) {
+				ur.Use(auth.RequireAuth(deps.sessionStore))
+				ur.Post("/username", deps.usersHandler.SetUsername)
+				ur.Get("/me", deps.usersHandler.GetMe)
+				ur.Patch("/me", deps.usersHandler.UpdateMe)
+
+				ur.Group(func(lr chi.Router) {
+					lr.Use(auth.RequireOnboarded)
+					lr.Use(lookupLimiter.Middleware)
+					lr.Get("/lookup", deps.usersHandler.Lookup)
+				})
+			})
+		}
+
+		if deps.conversationsHandler != nil {
+			api.Route("/conversations", func(cr chi.Router) {
+				cr.Use(auth.RequireAuth(deps.sessionStore))
+				cr.Use(auth.RequireOnboarded)
+				cr.Get("/", deps.conversationsHandler.List)
+				cr.Post("/", deps.conversationsHandler.Create)
+				cr.Get("/{id}", deps.conversationsHandler.Get)
+				cr.Patch("/{id}", deps.conversationsHandler.Update)
+				cr.Post("/{id}/leave", deps.conversationsHandler.Leave)
+				cr.Get("/{id}/members", deps.conversationsHandler.ListMembers)
+				cr.Post("/{id}/members", deps.conversationsHandler.AddMember)
+				cr.Patch("/{id}/members/{userId}", deps.conversationsHandler.UpdateMemberRole)
+				cr.Delete("/{id}/members/{userId}", deps.conversationsHandler.RemoveMember)
+
+				if deps.invitationsHandler != nil {
+					cr.Get("/{id}/invitations", deps.invitationsHandler.List)
+					cr.Post("/{id}/invitations", deps.invitationsHandler.Create)
+				}
+
+				if deps.messagesHandler != nil {
+					cr.Get("/{id}/messages", deps.messagesHandler.List)
+					cr.With(msgSendLimiter.Middleware).Post("/{id}/messages", deps.messagesHandler.Send)
+					cr.Post("/{id}/read", deps.messagesHandler.MarkRead)
+					cr.Get("/{id}/unread", deps.messagesHandler.GetUnread)
+				}
+			})
+		}
+
+		if deps.messagesHandler != nil {
+			api.Route("/messages", func(mr chi.Router) {
+				mr.Use(auth.RequireAuth(deps.sessionStore))
+				mr.Use(auth.RequireOnboarded)
+				mr.Patch("/{id}", deps.messagesHandler.Edit)
+				mr.Delete("/{id}", deps.messagesHandler.Delete)
+			})
+		}
+
+		if deps.invitationsHandler != nil {
+			api.Route("/invitations", func(ir chi.Router) {
+				ir.Use(auth.RequireAuth(deps.sessionStore))
+				ir.Use(auth.RequireOnboarded)
+				ir.Post("/{id}/revoke", deps.invitationsHandler.Revoke)
+
+				ir.Group(func(jr chi.Router) {
+					jr.Use(authLimiter.Middleware)
+					jr.Post("/join", deps.invitationsHandler.Join)
+				})
+			})
+		}
+	})
+
+	return r
+}
+
+func healthHandler(w http.ResponseWriter, _ *http.Request) {
+	writeJSONStatus(w, http.StatusOK, "ok")
+}
+
+func readyHandler(check func(context.Context) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if check != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := check(ctx); err != nil {
+				writeJSONStatus(w, http.StatusServiceUnavailable, "unavailable")
+				return
+			}
+		}
+		writeJSONStatus(w, http.StatusOK, "ready")
+	}
+}
+
+func writeJSONStatus(w http.ResponseWriter, code int, status string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
+}
