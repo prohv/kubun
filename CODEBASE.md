@@ -9,6 +9,7 @@
 - `docker-compose.yml`: local PostgreSQL 17 service (`kubun-postgres`)
 - `.env.example`: environment variable template (DB, API, OAuth, Gemini, Vite)
 - `Makefile`: dev, DB, build, test, and sqlc shortcuts
+- `DIAGRAMS.md`: living ASCII Data Flow, State Machine, and Sequence Flow diagrams
 
 ## Frontend (`apps/web`)
 - `apps/web/package.json`: React 19, Vite 8, TS 6, Tailwind v4, TanStack Query, React Router, Zod, Zustand, Vitest
