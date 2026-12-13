@@ -19,12 +19,16 @@
 - `apps/web/src/App.tsx`: `App()` root shell component
 - `apps/web/src/App.test.tsx`: Vitest + RTL smoke test
 - `apps/web/src/index.css`: Tailwind v4 `@import "tailwindcss";`
-- `apps/web/src/vite-env.d.ts`: ambient `*.css` module declaration
+- `apps/web/src/vite-env.d.ts`: ambient `*.css` and `ImportMetaEnv` declarations
+- `apps/web/src/lib/analytics.ts`: `initAnalytics()`, `identifyUser()`, `trackEvent()`, `resetAnalytics()` (PostHog, privacy-safe)
+- `apps/web/src/lib/analytics.test.ts`: PostHog wrapper unit tests
 
 ## Backend (`backend`)
 - `backend/go.mod`: Go 1.26.4 module (`github.com/kubun/kubun/backend`)
 - `backend/sqlc.yaml`: sqlc v2 config (`pgx/v5`, `migrations/` -> `internal/platform/db`)
 - `backend/internal/platform/config/config.go`: `Config`, `Load() (Config, error)` via `caarlos0/env/v11`
-- `backend/cmd/api/main.go`: `main()`, `newRouter() http.Handler`, `healthHandler(status string) http.HandlerFunc` (`/healthz`, `/readyz`, graceful shutdown)
+- `backend/internal/platform/logger/logger.go`: `New(appEnv, level)`, `HTTPMiddleware(log, appEnv)` (Zap, no sampling, skips healthchecks, prod logs 4xx/5xx or >200ms)
+- `backend/internal/platform/logger/logger_test.go`: logger and HTTP middleware unit tests
+- `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv) http.Handler`, `healthHandler(status string) http.HandlerFunc` (`/healthz`, `/readyz`, graceful shutdown)
 - `backend/cmd/api/main_test.go`: `TestHealthEndpoints(t *testing.T)`
 - `backend/cmd/worker/main.go`: `main()` background worker skeleton with graceful shutdown
