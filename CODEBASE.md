@@ -17,8 +17,10 @@
 - `apps/web/eslint.config.js`: ESLint 10 flat config (`typescript-eslint`, `react-hooks`, `react-refresh`)
 - `apps/web/tsconfig.json`, `tsconfig.app.json`, `tsconfig.node.json`: incremental strict TypeScript config
 - `apps/web/src/main.tsx`: React root with `QueryClientProvider` and `BrowserRouter`
-- `apps/web/src/App.tsx`: `App()` root shell component
-- `apps/web/src/App.test.tsx`: Vitest + RTL smoke test
+- `apps/web/src/App.tsx`: `App()` root auth gate (`LoginPage` → `OnboardingPage` → workspace)
+- `apps/web/src/App.test.tsx`: Vitest + RTL auth flow tests
+- `apps/web/src/lib/api.ts`: `apiRequest<T>()`, `ApiError`, `API_BASE_URL` (`credentials: 'include'`)
+- `apps/web/src/features/auth/types.ts`, `useSession.ts`, `LoginPage.tsx`, `OnboardingPage.tsx`: Google OAuth + Zod username onboarding
 - `apps/web/src/index.css`: Tailwind v4 `@import "tailwindcss";`
 - `apps/web/src/vite-env.d.ts`: ambient `*.css` and `ImportMetaEnv` declarations
 - `apps/web/src/lib/analytics.ts`: `initAnalytics()`, `identifyUser()`, `trackEvent()`, `resetAnalytics()` (PostHog, privacy-safe)
@@ -33,7 +35,13 @@
 - `backend/internal/platform/database/db.go`: `NewPool(ctx, databaseURL)`, `MigrateUp(ctx, pool)` (pgxpool + embedded goose)
 - `backend/internal/platform/db/`: sqlc-generated `pgx/v5` queries & models from `backend/queries/*.sql`
 - `backend/migrations/00001_phase1_core.sql`, `embed.go`: Phase 1 schema & embedded `FS`
-- `backend/queries/users.sql`: `PingDB`, `GetUserByID` sqlc queries
+- `backend/internal/platform/httpx/httpx.go`: `WriteJSON`, `WriteError`, `DecodeAndValidate`, `SecurityHeaders`, `CORSMiddleware`
+- `backend/internal/platform/ratelimit/limiter.go`: `Limiter`, `New(limit, window)`, `Allow(key)`, `Middleware`
+- `backend/internal/auth/session.go`: `GenerateToken`, `HashToken`, `SetSessionCookie`, `ClearSessionCookie`, `SetOAuthStateCookie`, `VerifyOAuthStateCookie`
+- `backend/internal/auth/middleware.go`: `RequireAuth(store)`, `RequireOnboarded`, `CSRFMiddleware(allowedOrigin)`
+- `backend/internal/auth/google.go`, `handler.go`: `GoogleOIDCProvider`, `Handler` (`/auth/google`, `/callback`, `/session`, `/logout`)
+- `backend/internal/users/handler.go`: `Handler` (`/users/username`, `/users/me`, `/users/lookup`)
+- `backend/queries/users.sql`, `auth.sql`: `sqlc` user, OAuth, and session queries
 - `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv, readyCheck)`, `healthHandler`, `readyHandler` (`/healthz`, `/readyz`, DB pool + graceful shutdown)
 - `backend/cmd/api/main_test.go`: `TestHealthEndpoints(t *testing.T)`
 - `backend/cmd/worker/main.go`: `main()` background worker skeleton with graceful shutdown
