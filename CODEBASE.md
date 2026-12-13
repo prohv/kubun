@@ -21,6 +21,7 @@
 - `apps/web/src/App.test.tsx`: Vitest + RTL auth flow tests
 - `apps/web/src/lib/api.ts`: `apiRequest<T>()`, `ApiError`, `API_BASE_URL` (`credentials: 'include'`)
 - `apps/web/src/features/auth/types.ts`, `useSession.ts`, `LoginPage.tsx`, `OnboardingPage.tsx`: Google OAuth + Zod username onboarding
+- `apps/web/src/features/conversations/types.ts`, `api.ts`, `ConversationSidebar.tsx`, `WorkspaceShell.tsx`, `NewGroupModal.tsx`, `JoinInviteModal.tsx`, `GroupInfoPanel.tsx`: responsive conversations, DM lookup, groups, RBAC, and invite UI
 - `apps/web/src/index.css`: Tailwind v4 `@import "tailwindcss";`
 - `apps/web/src/vite-env.d.ts`: ambient `*.css` and `ImportMetaEnv` declarations
 - `apps/web/src/lib/analytics.ts`: `initAnalytics()`, `identifyUser()`, `trackEvent()`, `resetAnalytics()` (PostHog, privacy-safe)
@@ -41,7 +42,9 @@
 - `backend/internal/auth/middleware.go`: `RequireAuth(store)`, `RequireOnboarded`, `CSRFMiddleware(allowedOrigin)`
 - `backend/internal/auth/google.go`, `handler.go`: `GoogleOIDCProvider`, `Handler` (`/auth/google`, `/callback`, `/session`, `/logout`)
 - `backend/internal/users/handler.go`: `Handler` (`/users/username`, `/users/me`, `/users/lookup`)
-- `backend/queries/users.sql`, `auth.sql`: `sqlc` user, OAuth, and session queries
+- `backend/internal/conversations/store.go`, `handler.go`, `members.go`: conversations, DM deduplication, group RBAC, and leave endpoints
+- `backend/internal/invitations/handler.go`: token-hashed group invitation create, list, revoke, and atomic join
+- `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`: `sqlc` user, OAuth, session, conversation, and invitation queries
 - `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv, readyCheck)`, `healthHandler`, `readyHandler` (`/healthz`, `/readyz`, DB pool + graceful shutdown)
 - `backend/cmd/api/main_test.go`: `TestHealthEndpoints(t *testing.T)`
 - `backend/cmd/worker/main.go`: `main()` background worker skeleton with graceful shutdown
