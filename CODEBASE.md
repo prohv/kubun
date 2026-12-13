@@ -48,6 +48,7 @@
 - `backend/internal/messages/store.go`, `handler.go`: atomic message send, cursor history, edit/delete, monotonic read cursor, and O(1) unread
 - `backend/internal/categories/handler.go`: custom category CRUD and membership-scoped conversation category assignment
 - `backend/internal/consent/store.go`, `handler.go`: conversation AI settings RBAC, transactional consent audit, and live WS updates
+- `backend/internal/ai/types.go`, `validate.go`, `redact.go`, `gemini.go`: `AIProvider` contract, untrusted JSON sanitizer, RE2 + Luhn PII/secret redactor, and `google.golang.org/genai` Gemini provider
 - `backend/internal/ws/hub.go`: `Hub`, `NewHub`, `BroadcastToUsers`, `ServeHTTP` (`coder/websocket`, CSWSH origin check, bounded queues)
 - `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`, `messages.sql`, `categories.sql`, `consent.sql`, `intelligence.sql`: `sqlc` queries
 - `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv, readyCheck)`, `healthHandler`, `readyHandler` (`/healthz`, `/readyz`, DB pool + graceful shutdown)
