@@ -1,0 +1,12 @@
+{
+  "name": "kubun",
+  "private": true,
+  "scripts": {
+    "prepare": "husky",
+    "dev:web": "pnpm --filter web dev",
+    "build:web": "pnpm --filter web build",
+    "lint:web": "pnpm --filter web lint",
+    "typecheck:web": "pnpm --filter web typecheck",
+    "test:web": "pnpm --filter web test -- --run"
+  }
+}

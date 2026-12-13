@@ -1,1 +1,23 @@
 /docs
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies & builds
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# Go
+backend/bin/
+*.exe
+*.test
+coverage.out
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
