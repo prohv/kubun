@@ -46,6 +46,8 @@
 - `backend/internal/conversations/store.go`, `handler.go`, `members.go`: conversations, DM deduplication, group RBAC, and leave endpoints
 - `backend/internal/invitations/handler.go`: token-hashed group invitation create, list, revoke, and atomic join
 - `backend/internal/messages/store.go`, `handler.go`: atomic message send, cursor history, edit/delete, monotonic read cursor, and O(1) unread
+- `backend/internal/categories/handler.go`: custom category CRUD and membership-scoped conversation category assignment
+- `backend/internal/consent/store.go`, `handler.go`: conversation AI settings RBAC, transactional consent audit, and live WS updates
 - `backend/internal/ws/hub.go`: `Hub`, `NewHub`, `BroadcastToUsers`, `ServeHTTP` (`coder/websocket`, CSWSH origin check, bounded queues)
 - `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`, `messages.sql`, `categories.sql`, `consent.sql`, `intelligence.sql`: `sqlc` queries
 - `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv, readyCheck)`, `healthHandler`, `readyHandler` (`/healthz`, `/readyz`, DB pool + graceful shutdown)
