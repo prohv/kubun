@@ -36,7 +36,7 @@
 - `backend/internal/platform/logger/logger_test.go`: logger and HTTP middleware unit tests
 - `backend/internal/platform/database/db.go`: `NewPool(ctx, databaseURL)`, `MigrateUp(ctx, pool)` (pgxpool + embedded goose)
 - `backend/internal/platform/db/`: sqlc-generated `pgx/v5` queries & models from `backend/queries/*.sql`
-- `backend/migrations/00001_phase1_core.sql`, `embed.go`: Phase 1 schema & embedded `FS`
+- `backend/migrations/00001_phase1_core.sql`, `00002_phase2_intelligence.sql`, `embed.go`: Phase 1 & Phase 2 schemas & embedded `FS`
 - `backend/internal/platform/httpx/httpx.go`: `WriteJSON`, `WriteError`, `DecodeAndValidate`, `SecurityHeaders`, `CORSMiddleware`
 - `backend/internal/platform/ratelimit/limiter.go`: `Limiter`, `New(limit, window)`, `Allow(key)`, `Middleware`
 - `backend/internal/auth/session.go`: `GenerateToken`, `HashToken`, `SetSessionCookie`, `ClearSessionCookie`, `SetOAuthStateCookie`, `VerifyOAuthStateCookie`
@@ -47,7 +47,7 @@
 - `backend/internal/invitations/handler.go`: token-hashed group invitation create, list, revoke, and atomic join
 - `backend/internal/messages/store.go`, `handler.go`: atomic message send, cursor history, edit/delete, monotonic read cursor, and O(1) unread
 - `backend/internal/ws/hub.go`: `Hub`, `NewHub`, `BroadcastToUsers`, `ServeHTTP` (`coder/websocket`, CSWSH origin check, bounded queues)
-- `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`, `messages.sql`: `sqlc` queries
+- `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`, `messages.sql`, `categories.sql`, `consent.sql`, `intelligence.sql`: `sqlc` queries
 - `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv, readyCheck)`, `healthHandler`, `readyHandler` (`/healthz`, `/readyz`, DB pool + graceful shutdown)
 - `backend/cmd/api/main_test.go`: `TestHealthEndpoints(t *testing.T)`
 - `backend/cmd/worker/main.go`: `main()` background worker skeleton with graceful shutdown

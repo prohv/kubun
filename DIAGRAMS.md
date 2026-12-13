@@ -34,15 +34,10 @@
                      [ai_enabled=false]
 
   AI Processing Job (Phase 2)
-    [pending] ──(worker lease)──▶ [processing] ──(valid JSON)──▶ [completed] (advance cursor)
-                                       │
-                             (error / timeout)
-                                       ▼
-                          [failed] ──(retries < max)──▶ [pending] (backoff)
-                              │
-                        (retries >= max)
-                              ▼
-                       [dead_lettered] (previous snapshot preserved)
+    [pending] ──(SKIP LOCKED + lease)──▶ [processing] ──(valid JSON)──▶ [completed] (advance cursor)
+         ▲                                    │
+         │ (backoff or stale lock)            │ (error / attempts < max)
+         └────────────────────────────────────┴──(attempts >= max)──▶ [dead_letter] (keep old snapshot)
 ```
 
 ---
