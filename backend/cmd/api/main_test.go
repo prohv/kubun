@@ -6,10 +6,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func TestHealthEndpoints(t *testing.T) {
-	router := newRouter()
+	router := newRouter(zap.NewNop(), "test")
 
 	tests := []struct {
 		path string

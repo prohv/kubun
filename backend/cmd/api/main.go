@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,20 +14,27 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/kubun/kubun/backend/internal/platform/config"
+	"github.com/kubun/kubun/backend/internal/platform/logger"
+	"go.uber.org/zap"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-
 	cfg, err := config.Load()
 	if err != nil {
-		logger.Error("failed to load config", "error", err)
+		fmt.Fprintf(os.Stderr, "failed to load config: %v\n", err)
 		os.Exit(1)
 	}
 
+	log, err := logger.New(cfg.AppEnv, cfg.LogLevel)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to init logger: %v\n", err)
+		os.Exit(1)
+	}
+	defer func() { _ = log.Sync() }()
+
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.APIPort),
-		Handler:           newRouter(),
+		Handler:           newRouter(log, cfg.AppEnv),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -39,29 +45,30 @@ func main() {
 	defer stop()
 
 	go func() {
-		logger.Info("api server starting", "port", cfg.APIPort, "env", cfg.AppEnv)
+		log.Warn("api server starting", zap.Int("port", cfg.APIPort), zap.String("env", cfg.AppEnv))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("api server failed", "error", err)
+			log.Error("api server failed", zap.Error(err))
 			os.Exit(1)
 		}
 	}()
 
 	<-ctx.Done()
-	logger.Info("api server shutting down")
+	log.Warn("api server shutting down")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		logger.Error("api server forced shutdown", "error", err)
+		log.Error("api server forced shutdown", zap.Error(err))
 		os.Exit(1)
 	}
-	logger.Info("api server stopped")
+	log.Warn("api server stopped")
 }
 
-func newRouter() http.Handler {
+func newRouter(log *zap.Logger, appEnv string) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
+	r.Use(logger.HTTPMiddleware(log, appEnv))
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
 
