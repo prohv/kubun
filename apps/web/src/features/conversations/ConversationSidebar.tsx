@@ -7,7 +7,9 @@ import type { ConversationSummary } from './types'
 interface SidebarProps {
   user: AuthUser
   selectedId: string | null
+  showGlobalIntel?: boolean
   onSelect: (id: string) => void
+  onOpenGlobalIntel?: () => void
   onOpenNewGroup?: () => void
   onOpenJoinInvite?: () => void
 }
@@ -15,7 +17,9 @@ interface SidebarProps {
 export function ConversationSidebar({
   user,
   selectedId,
+  showGlobalIntel,
   onSelect,
+  onOpenGlobalIntel,
   onOpenNewGroup,
   onOpenJoinInvite,
 }: SidebarProps) {
@@ -47,6 +51,17 @@ export function ConversationSidebar({
       </div>
 
       <div className="flex flex-wrap gap-2 border-b border-slate-800 p-3">
+        {onOpenGlobalIntel && (
+          <button
+            type="button"
+            onClick={onOpenGlobalIntel}
+            className={`w-full rounded border px-2 py-1.5 text-xs text-left ${
+              showGlobalIntel ? 'border-slate-300 font-semibold' : 'border-slate-700'
+            }`}
+          >
+            Global Intelligence
+          </button>
+        )}
         {onOpenNewGroup && (
           <button
             type="button"

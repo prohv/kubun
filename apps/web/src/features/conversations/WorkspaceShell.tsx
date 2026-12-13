@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import type { AuthUser } from '../auth/types'
+import { ContextualIntelligencePanel } from '../intelligence/ContextualIntelligencePanel'
+import { GlobalIntelligenceView } from '../intelligence/GlobalIntelligenceView'
 import { useMarkAsRead } from '../messaging/api'
 import { MessageTimeline } from '../messaging/MessageTimeline'
 import { useRealtimeSync } from '../messaging/useRealtimeSync'
@@ -16,7 +18,9 @@ function readInitialInviteToken(): string {
 
 export function WorkspaceShell({ user }: { user: AuthUser }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [showGlobalIntel, setShowGlobalIntel] = useState(true)
   const [showGroupInfo, setShowGroupInfo] = useState(false)
+  const [showIntelPanel, setShowIntelPanel] = useState(false)
   const [showNewGroup, setShowNewGroup] = useState(false)
   const [inviteToken, setInviteToken] = useState<string | null>(() => {
     const token = readInitialInviteToken()
@@ -38,22 +42,36 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
 
   function handleSelect(id: string) {
     setSelectedId(id)
+    setShowGlobalIntel(false)
     setShowGroupInfo(false)
+  }
+
+  function handleOpenGlobalIntel() {
+    setSelectedId(null)
+    setShowGroupInfo(false)
+    setShowIntelPanel(false)
+    setShowGlobalIntel(true)
   }
 
   return (
     <div className="flex h-screen w-full flex-col md:flex-row bg-slate-950 text-slate-100">
-      <div className={`${selectedId ? 'hidden md:flex' : 'flex'} h-full w-full md:w-72 lg:w-80 shrink-0`}>
+      <div
+        className={`${
+          selectedId || showGlobalIntel ? 'hidden md:flex' : 'flex'
+        } h-full w-full md:w-72 lg:w-80 shrink-0`}
+      >
         <ConversationSidebar
           user={user}
           selectedId={selectedId}
+          showGlobalIntel={showGlobalIntel && !selectedId}
           onSelect={handleSelect}
+          onOpenGlobalIntel={handleOpenGlobalIntel}
           onOpenNewGroup={() => setShowNewGroup(true)}
           onOpenJoinInvite={() => setInviteToken('')}
         />
       </div>
 
-      <main className={`${selectedId ? 'flex' : 'hidden md:flex'} flex-1 min-w-0 flex-col`}>
+      <main className={`${selectedId || showGlobalIntel ? 'flex' : 'hidden md:flex'} flex-1 min-w-0 flex-col`}>
         {active ? (
           <>
             <header className="flex items-center justify-between gap-2 border-b border-slate-800 p-3">
@@ -63,6 +81,7 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
                   onClick={() => {
                     setSelectedId(null)
                     setShowGroupInfo(false)
+                    setShowIntelPanel(false)
                   }}
                   className="md:hidden rounded border border-slate-700 px-2 py-1 text-xs"
                 >
@@ -72,6 +91,7 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
                   <h2 className="truncate text-sm font-semibold">{activeTitle}</h2>
                   <p className="text-xs text-slate-400">
                     {active.type} · {active.ai_enabled ? 'AI Enabled' : 'AI Disabled'}
+                    {active.category_name ? ` · ${active.category_name}` : ''}
                   </p>
                 </div>
               </div>
@@ -86,10 +106,23 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
                     Mark as Read ({active.unread_count})
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowIntelPanel((v) => !v)
+                    setShowGroupInfo(false)
+                  }}
+                  className="rounded border border-slate-700 px-2.5 py-1 text-xs"
+                >
+                  {showIntelPanel ? 'Hide AI' : 'Intelligence'}
+                </button>
                 {active.type === 'group' && (
                   <button
                     type="button"
-                    onClick={() => setShowGroupInfo((v) => !v)}
+                    onClick={() => {
+                      setShowGroupInfo((v) => !v)
+                      setShowIntelPanel(false)
+                    }}
                     className="rounded border border-slate-700 px-2.5 py-1 text-xs"
                   >
                     {showGroupInfo ? 'Hide Info' : 'Group Info'}
@@ -100,6 +133,12 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
 
             <div className="flex flex-1 min-h-0 flex-col md:flex-row">
               <MessageTimeline conversationId={active.id} currentUserId={user.id} />
+              {showIntelPanel && (
+                <ContextualIntelligencePanel
+                  conversation={active}
+                  onClose={() => setShowIntelPanel(false)}
+                />
+              )}
               {active.type === 'group' && showGroupInfo && (
                 <GroupInfoPanel
                   conversation={active}
@@ -113,9 +152,22 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
               )}
             </div>
           </>
+        ) : showGlobalIntel ? (
+          <div className="flex flex-1 min-h-0 flex-col">
+            <div className="md:hidden flex items-center border-b border-slate-800 p-2">
+              <button
+                type="button"
+                onClick={() => setShowGlobalIntel(false)}
+                className="rounded border border-slate-700 px-2 py-1 text-xs"
+              >
+                Chats
+              </button>
+            </div>
+            <GlobalIntelligenceView onSelectConversation={handleSelect} />
+          </div>
         ) : (
           <div className="flex flex-1 items-center justify-center p-6 text-sm text-slate-400">
-            Select a conversation or start a new one.
+            Select a conversation or open Global Intelligence.
           </div>
         )}
       </main>
