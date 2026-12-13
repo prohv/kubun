@@ -185,7 +185,7 @@ describe('Intelligence UI', () => {
       expect(apiRequestMock).toHaveBeenCalledWith('/conversations/conv-1/read', expect.objectContaining({ method: 'POST' }))
     })
 
-    fireEvent.click(screen.getByRole('button', { name: /5 new messages — Refresh/i }))
+    fireEvent.click(screen.getByRole('button', { name: /5 new msgs/i }))
     await waitFor(() => {
       expect(apiRequestMock).toHaveBeenCalledWith('/conversations/conv-1/intelligence/refresh', expect.objectContaining({ method: 'POST' }))
     })

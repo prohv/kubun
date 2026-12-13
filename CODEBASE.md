@@ -12,19 +12,21 @@
 - `DIAGRAMS.md`: living ASCII Data Flow, State Machine, and Sequence Flow diagrams
 
 ## Frontend (`apps/web`)
-- `apps/web/package.json`: React 19, Vite 8, TS 6, Tailwind v4, TanStack Query, React Router, Zod, Zustand, Vitest
+- `apps/web/package.json`: React 19, Vite 8, TS 6, Tailwind v4, TanStack Query, React Router, Zod, Zustand, Lucide icons, Vitest
 - `apps/web/vite.config.ts`: Vite + React + Tailwind v4 + Vitest (`jsdom`) config
 - `apps/web/eslint.config.js`: ESLint 10 flat config (`typescript-eslint`, `react-hooks`, `react-refresh`)
 - `apps/web/tsconfig.json`, `tsconfig.app.json`, `tsconfig.node.json`: incremental strict TypeScript config
 - `apps/web/src/main.tsx`: React root with `QueryClientProvider` and `BrowserRouter`
 - `apps/web/src/App.tsx`: `App()` root auth gate (`LoginPage` → `OnboardingPage` → workspace)
 - `apps/web/src/App.test.tsx`: Vitest + RTL auth flow tests
+- `apps/web/src/components/Avatar.tsx`: shared initials/image circular `Avatar` component
 - `apps/web/src/lib/api.ts`: `apiRequest<T>()`, `ApiError`, `API_BASE_URL` (`credentials: 'include'`)
+- `apps/web/src/lib/useTheme.ts`: persisted light/dark mode hook (`useTheme`)
 - `apps/web/src/features/auth/types.ts`, `useSession.ts`, `LoginPage.tsx`, `OnboardingPage.tsx`: Google OAuth + Zod username onboarding
-- `apps/web/src/features/conversations/types.ts`, `api.ts`, `ConversationSidebar.tsx`, `WorkspaceShell.tsx`, `NewGroupModal.tsx`, `JoinInviteModal.tsx`, `GroupInfoPanel.tsx`: responsive conversations, DM lookup, groups, RBAC, and invite UI
+- `apps/web/src/features/conversations/types.ts`, `api.ts`, `ProfileRail.tsx`, `ConversationSidebar.tsx`, `WorkspaceShell.tsx`, `NewGroupModal.tsx`, `JoinInviteModal.tsx`, `GroupInfoPanel.tsx`: 3-column workspace, dark navigation rail, DM lookup, groups, RBAC, and invite UI
 - `apps/web/src/features/messaging/types.ts`, `api.ts`, `MessageTimeline.tsx`, `useRealtimeSync.ts`: cursor-paginated chat timeline, edit/delete, read state, and WebSocket live sync
-- `apps/web/src/features/intelligence/types.ts`, `api.ts`, `SnapshotSections.tsx`, `GlobalIntelligenceView.tsx`, `ContextualIntelligencePanel.tsx`, `Intelligence.test.tsx`: global & contextual intelligence UI, category filter/management, consent/AI toggles, and refresh quota polling
-- `apps/web/src/index.css`: Tailwind v4 `@import "tailwindcss";`
+- `apps/web/src/features/intelligence/types.ts`, `api.ts`, `SnapshotSections.tsx`, `GlobalIntelligenceView.tsx`, `ContextualIntelligencePanel.tsx`, `Intelligence.test.tsx`: global & contextual intelligence UI, category filter/management, settings popover, and refresh quota polling
+- `apps/web/src/index.css`: Tailwind v4 `@import "tailwindcss";` with class-based dark variant and Plus Jakarta Sans defaults
 - `apps/web/src/vite-env.d.ts`: ambient `*.css` and `ImportMetaEnv` declarations
 - `apps/web/src/lib/analytics.ts`: `initAnalytics()`, `identifyUser()`, `trackEvent()`, `resetAnalytics()` (PostHog, privacy-safe)
 - `apps/web/src/lib/analytics.test.ts`: PostHog wrapper unit tests
