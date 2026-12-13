@@ -57,10 +57,11 @@
     │──GET /callback─────▶│──upsert user/session─▶│                  │               │
     │◀─Set-Cookie (HttpOnly)                      │                  │               │
     │                     │                       │                  │               │
-    │──POST /messages────▶│──TX: insert message──▶│                  │               │
-    │                     │  + outbox event       │                  │               │
+    │──POST /messages────▶│──TX: seq++, insert───▶│                  │               │
+    │                     │  + advance read cursor│                  │               │
     │◀─201 Created────────│                       │                  │               │
-    │◀─WS broadcast───────│                       │                  │               │
+    │◀─WS (/api/v1/ws)────│  (active members only)│                  │               │
+    │──POST /read────────▶│──monotonic cursor────▶│                  │               │
     │                     │                       │◀─claim job───────│               │
     │                     │                       │  (consent+redact)│──batch JSON──▶│
     │                     │                       │◀─save snapshot───│◀─insights─────│

@@ -22,6 +22,7 @@
 - `apps/web/src/lib/api.ts`: `apiRequest<T>()`, `ApiError`, `API_BASE_URL` (`credentials: 'include'`)
 - `apps/web/src/features/auth/types.ts`, `useSession.ts`, `LoginPage.tsx`, `OnboardingPage.tsx`: Google OAuth + Zod username onboarding
 - `apps/web/src/features/conversations/types.ts`, `api.ts`, `ConversationSidebar.tsx`, `WorkspaceShell.tsx`, `NewGroupModal.tsx`, `JoinInviteModal.tsx`, `GroupInfoPanel.tsx`: responsive conversations, DM lookup, groups, RBAC, and invite UI
+- `apps/web/src/features/messaging/types.ts`, `api.ts`, `MessageTimeline.tsx`, `useRealtimeSync.ts`: cursor-paginated chat timeline, edit/delete, read state, and WebSocket live sync
 - `apps/web/src/index.css`: Tailwind v4 `@import "tailwindcss";`
 - `apps/web/src/vite-env.d.ts`: ambient `*.css` and `ImportMetaEnv` declarations
 - `apps/web/src/lib/analytics.ts`: `initAnalytics()`, `identifyUser()`, `trackEvent()`, `resetAnalytics()` (PostHog, privacy-safe)
@@ -44,7 +45,9 @@
 - `backend/internal/users/handler.go`: `Handler` (`/users/username`, `/users/me`, `/users/lookup`)
 - `backend/internal/conversations/store.go`, `handler.go`, `members.go`: conversations, DM deduplication, group RBAC, and leave endpoints
 - `backend/internal/invitations/handler.go`: token-hashed group invitation create, list, revoke, and atomic join
-- `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`: `sqlc` user, OAuth, session, conversation, and invitation queries
+- `backend/internal/messages/store.go`, `handler.go`: atomic message send, cursor history, edit/delete, monotonic read cursor, and O(1) unread
+- `backend/internal/ws/hub.go`: `Hub`, `NewHub`, `BroadcastToUsers`, `ServeHTTP` (`coder/websocket`, CSWSH origin check, bounded queues)
+- `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`, `messages.sql`: `sqlc` queries
 - `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv, readyCheck)`, `healthHandler`, `readyHandler` (`/healthz`, `/readyz`, DB pool + graceful shutdown)
 - `backend/cmd/api/main_test.go`: `TestHealthEndpoints(t *testing.T)`
 - `backend/cmd/worker/main.go`: `main()` background worker skeleton with graceful shutdown
