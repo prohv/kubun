@@ -40,6 +40,79 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (GetUserByIDR
 	return i, err
 }
 
+const getUserWithEmailByID = `-- name: GetUserWithEmailByID :one
+SELECT id, username, display_name, email, avatar_url, created_at, updated_at
+FROM users
+WHERE id = $1 AND deleted_at IS NULL
+`
+
+type GetUserWithEmailByIDRow struct {
+	ID          pgtype.UUID        `json:"id"`
+	Username    pgtype.Text        `json:"username"`
+	DisplayName string             `json:"display_name"`
+	Email       string             `json:"email"`
+	AvatarUrl   string             `json:"avatar_url"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetUserWithEmailByID(ctx context.Context, id pgtype.UUID) (GetUserWithEmailByIDRow, error) {
+	row := q.db.QueryRow(ctx, getUserWithEmailByID, id)
+	var i GetUserWithEmailByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.Email,
+		&i.AvatarUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lookupUsersByUsername = `-- name: LookupUsersByUsername :many
+SELECT id, username, display_name, avatar_url
+FROM users
+WHERE username IS NOT NULL
+  AND deleted_at IS NULL
+  AND LOWER(username) LIKE LOWER($1::text) || '%'
+ORDER BY LOWER(username) ASC
+LIMIT 20
+`
+
+type LookupUsersByUsernameRow struct {
+	ID          pgtype.UUID `json:"id"`
+	Username    pgtype.Text `json:"username"`
+	DisplayName string      `json:"display_name"`
+	AvatarUrl   string      `json:"avatar_url"`
+}
+
+func (q *Queries) LookupUsersByUsername(ctx context.Context, query string) ([]LookupUsersByUsernameRow, error) {
+	rows, err := q.db.Query(ctx, lookupUsersByUsername, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LookupUsersByUsernameRow{}
+	for rows.Next() {
+		var i LookupUsersByUsernameRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.AvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pingDB = `-- name: PingDB :one
 SELECT 1::int AS ok
 `
@@ -49,4 +122,79 @@ func (q *Queries) PingDB(ctx context.Context) (int32, error) {
 	var ok int32
 	err := row.Scan(&ok)
 	return ok, err
+}
+
+const setUsername = `-- name: SetUsername :one
+UPDATE users
+SET username = $2, updated_at = now()
+WHERE id = $1 AND username IS NULL AND deleted_at IS NULL
+RETURNING id, username, display_name, email, avatar_url, created_at, updated_at
+`
+
+type SetUsernameParams struct {
+	ID       pgtype.UUID `json:"id"`
+	Username pgtype.Text `json:"username"`
+}
+
+type SetUsernameRow struct {
+	ID          pgtype.UUID        `json:"id"`
+	Username    pgtype.Text        `json:"username"`
+	DisplayName string             `json:"display_name"`
+	Email       string             `json:"email"`
+	AvatarUrl   string             `json:"avatar_url"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) SetUsername(ctx context.Context, arg SetUsernameParams) (SetUsernameRow, error) {
+	row := q.db.QueryRow(ctx, setUsername, arg.ID, arg.Username)
+	var i SetUsernameRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.Email,
+		&i.AvatarUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateUserProfile = `-- name: UpdateUserProfile :one
+UPDATE users
+SET display_name = $2, avatar_url = $3, updated_at = now()
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING id, username, display_name, email, avatar_url, created_at, updated_at
+`
+
+type UpdateUserProfileParams struct {
+	ID          pgtype.UUID `json:"id"`
+	DisplayName string      `json:"display_name"`
+	AvatarUrl   string      `json:"avatar_url"`
+}
+
+type UpdateUserProfileRow struct {
+	ID          pgtype.UUID        `json:"id"`
+	Username    pgtype.Text        `json:"username"`
+	DisplayName string             `json:"display_name"`
+	Email       string             `json:"email"`
+	AvatarUrl   string             `json:"avatar_url"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
+	row := q.db.QueryRow(ctx, updateUserProfile, arg.ID, arg.DisplayName, arg.AvatarUrl)
+	var i UpdateUserProfileRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.Email,
+		&i.AvatarUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
