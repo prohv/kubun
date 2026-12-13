@@ -28,6 +28,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.45.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.1 // indirect
 	github.com/aws/smithy-go v1.29.0 // indirect
+	github.com/coder/websocket v1.8.16 // indirect
 	github.com/coreos/go-oidc/v3 v3.22.0 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.16 // indirect
 	github.com/go-jose/go-jose/v4 v4.1.8 // indirect

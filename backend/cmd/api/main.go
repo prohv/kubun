@@ -25,6 +25,7 @@ import (
 	"github.com/kubun/kubun/backend/internal/platform/logger"
 	"github.com/kubun/kubun/backend/internal/platform/ratelimit"
 	"github.com/kubun/kubun/backend/internal/users"
+	"github.com/kubun/kubun/backend/internal/ws"
 	"go.uber.org/zap"
 )
 
@@ -82,7 +83,8 @@ func main() {
 	usersHandler := users.NewHandler(queries, log)
 	conversationsHandler := conversations.NewHandler(conversations.NewPGStore(pool), log)
 	invitationsHandler := invitations.NewHandler(invitations.NewPGStore(pool), log)
-	messagesHandler := messages.NewHandler(messages.NewPGStore(pool), nil, log)
+	wsHub := ws.NewHub(cfg.FrontendOrigin, log)
+	messagesHandler := messages.NewHandler(messages.NewPGStore(pool), wsHub, log)
 
 	deps := routerDeps{
 		log:                  log,
@@ -95,6 +97,7 @@ func main() {
 		conversationsHandler: conversationsHandler,
 		invitationsHandler:   invitationsHandler,
 		messagesHandler:      messagesHandler,
+		wsHub:                wsHub,
 	}
 
 	srv := &http.Server{
@@ -137,6 +140,7 @@ type routerDeps struct {
 	conversationsHandler *conversations.Handler
 	invitationsHandler   *invitations.Handler
 	messagesHandler      *messages.Handler
+	wsHub                *ws.Hub
 }
 
 func newRouter(deps routerDeps) http.Handler {
@@ -147,7 +151,6 @@ func newRouter(deps routerDeps) http.Handler {
 	r.Use(httpx.CORSMiddleware(deps.frontendOrigin))
 	r.Use(logger.HTTPMiddleware(deps.log, deps.appEnv))
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(30 * time.Second))
 
 	r.Get("/healthz", healthHandler)
 	r.Get("/readyz", readyHandler(deps.readyCheck))
@@ -156,7 +159,17 @@ func newRouter(deps routerDeps) http.Handler {
 	lookupLimiter := ratelimit.New(60, time.Minute)
 	msgSendLimiter := ratelimit.New(60, time.Minute)
 
+	// Long-lived WebSocket endpoint (must not use HTTP request timeout middleware).
+	if deps.wsHub != nil {
+		r.Group(func(wr chi.Router) {
+			wr.Use(auth.RequireAuth(deps.sessionStore))
+			wr.Use(auth.RequireOnboarded)
+			wr.Get("/api/v1/ws", deps.wsHub.ServeHTTP)
+		})
+	}
+
 	r.Route("/api/v1", func(api chi.Router) {
+		api.Use(middleware.Timeout(30 * time.Second))
 		api.Use(auth.CSRFMiddleware(deps.frontendOrigin))
 
 		if deps.authHandler != nil {
