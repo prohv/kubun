@@ -8,8 +8,8 @@ export default function App() {
 
   if (isLoading) {
     return (
-      <main className="min-h-screen bg-slate-950 text-slate-400 flex items-center justify-center p-6">
-        <p className="text-sm">Loading session...</p>
+      <main className="min-h-screen bg-[#F4F5F9] dark:bg-[#0E101B] text-slate-500 dark:text-slate-400 flex items-center justify-center p-6">
+        <p className="text-sm font-medium">Loading session...</p>
       </main>
     )
   }
