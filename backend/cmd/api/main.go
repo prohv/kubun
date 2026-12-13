@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/kubun/kubun/backend/internal/auth"
+	"github.com/kubun/kubun/backend/internal/categories"
 	"github.com/kubun/kubun/backend/internal/conversations"
 	"github.com/kubun/kubun/backend/internal/invitations"
 	"github.com/kubun/kubun/backend/internal/messages"
@@ -85,6 +86,7 @@ func main() {
 	invitationsHandler := invitations.NewHandler(invitations.NewPGStore(pool), log)
 	wsHub := ws.NewHub(cfg.FrontendOrigin, log)
 	messagesHandler := messages.NewHandler(messages.NewPGStore(pool), wsHub, log)
+	categoriesHandler := categories.NewHandler(queries, log)
 
 	deps := routerDeps{
 		log:                  log,
@@ -97,6 +99,7 @@ func main() {
 		conversationsHandler: conversationsHandler,
 		invitationsHandler:   invitationsHandler,
 		messagesHandler:      messagesHandler,
+		categoriesHandler:    categoriesHandler,
 		wsHub:                wsHub,
 	}
 
@@ -140,6 +143,7 @@ type routerDeps struct {
 	conversationsHandler *conversations.Handler
 	invitationsHandler   *invitations.Handler
 	messagesHandler      *messages.Handler
+	categoriesHandler    *categories.Handler
 	wsHub                *ws.Hub
 }
 
@@ -226,6 +230,22 @@ func newRouter(deps routerDeps) http.Handler {
 					cr.Post("/{id}/read", deps.messagesHandler.MarkRead)
 					cr.Get("/{id}/unread", deps.messagesHandler.GetUnread)
 				}
+
+				if deps.categoriesHandler != nil {
+					cr.Put("/{id}/category", deps.categoriesHandler.Assign)
+					cr.Delete("/{id}/category", deps.categoriesHandler.Clear)
+				}
+			})
+		}
+
+		if deps.categoriesHandler != nil {
+			api.Route("/categories", func(catr chi.Router) {
+				catr.Use(auth.RequireAuth(deps.sessionStore))
+				catr.Use(auth.RequireOnboarded)
+				catr.Get("/", deps.categoriesHandler.List)
+				catr.Post("/", deps.categoriesHandler.Create)
+				catr.Patch("/{id}", deps.categoriesHandler.Update)
+				catr.Delete("/{id}", deps.categoriesHandler.Delete)
 			})
 		}
 

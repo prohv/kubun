@@ -11,17 +11,17 @@ WHERE id = $1 AND (is_default = TRUE OR owner_id = $2);
 
 -- name: CreateCategory :one
 INSERT INTO categories (owner_id, name, color, icon, is_default)
-VALUES ($1, btrim($2), $3, $4, FALSE)
+VALUES ($1, btrim(sqlc.arg(name)::text), $2, $3, FALSE)
 RETURNING *;
 
 -- name: UpdateCategory :one
 UPDATE categories
 SET
-    name = btrim($3),
-    color = $4,
-    icon = $5,
+    name = btrim(sqlc.arg(name)::text),
+    color = $2,
+    icon = $3,
     updated_at = now()
-WHERE id = $1 AND owner_id = $2 AND is_default = FALSE
+WHERE id = $1 AND owner_id = $4 AND is_default = FALSE
 RETURNING *;
 
 -- name: DeleteCategory :execrows

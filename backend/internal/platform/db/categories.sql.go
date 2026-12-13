@@ -72,23 +72,23 @@ func (q *Queries) ClearConversationCategory(ctx context.Context, arg ClearConver
 
 const createCategory = `-- name: CreateCategory :one
 INSERT INTO categories (owner_id, name, color, icon, is_default)
-VALUES ($1, btrim($2), $3, $4, FALSE)
+VALUES ($1, btrim($4::text), $2, $3, FALSE)
 RETURNING id, owner_id, name, color, icon, is_default, created_at, updated_at
 `
 
 type CreateCategoryParams struct {
 	OwnerID pgtype.UUID `json:"owner_id"`
-	Btrim   string      `json:"btrim"`
 	Color   string      `json:"color"`
 	Icon    string      `json:"icon"`
+	Name    string      `json:"name"`
 }
 
 func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) (Category, error) {
 	row := q.db.QueryRow(ctx, createCategory,
 		arg.OwnerID,
-		arg.Btrim,
 		arg.Color,
 		arg.Icon,
+		arg.Name,
 	)
 	var i Category
 	err := row.Scan(
@@ -188,29 +188,29 @@ func (q *Queries) ListCategoriesForUser(ctx context.Context, ownerID pgtype.UUID
 const updateCategory = `-- name: UpdateCategory :one
 UPDATE categories
 SET
-    name = btrim($3),
-    color = $4,
-    icon = $5,
+    name = btrim($5::text),
+    color = $2,
+    icon = $3,
     updated_at = now()
-WHERE id = $1 AND owner_id = $2 AND is_default = FALSE
+WHERE id = $1 AND owner_id = $4 AND is_default = FALSE
 RETURNING id, owner_id, name, color, icon, is_default, created_at, updated_at
 `
 
 type UpdateCategoryParams struct {
 	ID      pgtype.UUID `json:"id"`
-	OwnerID pgtype.UUID `json:"owner_id"`
-	Btrim   string      `json:"btrim"`
 	Color   string      `json:"color"`
 	Icon    string      `json:"icon"`
+	OwnerID pgtype.UUID `json:"owner_id"`
+	Name    string      `json:"name"`
 }
 
 func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) (Category, error) {
 	row := q.db.QueryRow(ctx, updateCategory,
 		arg.ID,
-		arg.OwnerID,
-		arg.Btrim,
 		arg.Color,
 		arg.Icon,
+		arg.OwnerID,
+		arg.Name,
 	)
 	var i Category
 	err := row.Scan(
