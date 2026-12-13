@@ -187,6 +187,11 @@ func newRouter(deps routerDeps) http.Handler {
 				cr.Post("/", deps.conversationsHandler.Create)
 				cr.Get("/{id}", deps.conversationsHandler.Get)
 				cr.Patch("/{id}", deps.conversationsHandler.Update)
+				cr.Post("/{id}/leave", deps.conversationsHandler.Leave)
+				cr.Get("/{id}/members", deps.conversationsHandler.ListMembers)
+				cr.Post("/{id}/members", deps.conversationsHandler.AddMember)
+				cr.Patch("/{id}/members/{userId}", deps.conversationsHandler.UpdateMemberRole)
+				cr.Delete("/{id}/members/{userId}", deps.conversationsHandler.RemoveMember)
 			})
 		}
 	})
