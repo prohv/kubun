@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "latest",
+    "lucide-react": "^1.91.0",
     "posthog-js": "^1.458.9",
     "react": "latest",
     "react-dom": "latest",
