@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/kubun/kubun/backend/internal/auth"
+	"github.com/kubun/kubun/backend/internal/conversations"
 	"github.com/kubun/kubun/backend/internal/platform/config"
 	"github.com/kubun/kubun/backend/internal/platform/database"
 	"github.com/kubun/kubun/backend/internal/platform/db"
@@ -77,15 +78,17 @@ func main() {
 		isProd,
 	)
 	usersHandler := users.NewHandler(queries, log)
+	conversationsHandler := conversations.NewHandler(conversations.NewPGStore(pool), log)
 
 	deps := routerDeps{
-		log:            log,
-		appEnv:         cfg.AppEnv,
-		frontendOrigin: cfg.FrontendOrigin,
-		readyCheck:     func(c context.Context) error { return pool.Ping(c) },
-		sessionStore:   queries,
-		authHandler:    authHandler,
-		usersHandler:   usersHandler,
+		log:                  log,
+		appEnv:               cfg.AppEnv,
+		frontendOrigin:       cfg.FrontendOrigin,
+		readyCheck:           func(c context.Context) error { return pool.Ping(c) },
+		sessionStore:         queries,
+		authHandler:          authHandler,
+		usersHandler:         usersHandler,
+		conversationsHandler: conversationsHandler,
 	}
 
 	srv := &http.Server{
@@ -118,13 +121,14 @@ func main() {
 }
 
 type routerDeps struct {
-	log            *zap.Logger
-	appEnv         string
-	frontendOrigin string
-	readyCheck     func(context.Context) error
-	sessionStore   auth.SessionStore
-	authHandler    *auth.Handler
-	usersHandler   *users.Handler
+	log                  *zap.Logger
+	appEnv               string
+	frontendOrigin       string
+	readyCheck           func(context.Context) error
+	sessionStore         auth.SessionStore
+	authHandler          *auth.Handler
+	usersHandler         *users.Handler
+	conversationsHandler *conversations.Handler
 }
 
 func newRouter(deps routerDeps) http.Handler {
@@ -172,6 +176,17 @@ func newRouter(deps routerDeps) http.Handler {
 					lr.Use(lookupLimiter.Middleware)
 					lr.Get("/lookup", deps.usersHandler.Lookup)
 				})
+			})
+		}
+
+		if deps.conversationsHandler != nil {
+			api.Route("/conversations", func(cr chi.Router) {
+				cr.Use(auth.RequireAuth(deps.sessionStore))
+				cr.Use(auth.RequireOnboarded)
+				cr.Get("/", deps.conversationsHandler.List)
+				cr.Post("/", deps.conversationsHandler.Create)
+				cr.Get("/{id}", deps.conversationsHandler.Get)
+				cr.Patch("/{id}", deps.conversationsHandler.Update)
 			})
 		}
 	})
