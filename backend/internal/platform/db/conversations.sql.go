@@ -289,11 +289,13 @@ SELECT
     c.encryption_mode,
     c.updated_at,
     m.role AS my_role,
+    GREATEST(c.last_sequence - COALESCE(read_msg.sequence_number, 0), 0)::bigint AS unread_count,
     COALESCE(peer.username, '')::text AS peer_username,
     COALESCE(peer.display_name, '')::text AS peer_display_name,
     COALESCE(peer.avatar_url, '')::text AS peer_avatar_url
 FROM conversations c
 JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = $1 AND m.left_at IS NULL
+LEFT JOIN messages read_msg ON read_msg.id = m.last_read_message_id
 LEFT JOIN LATERAL (
     SELECT u.username, u.display_name, u.avatar_url
     FROM conversation_members pm
@@ -317,6 +319,7 @@ type ListUserConversationsRow struct {
 	EncryptionMode  string             `json:"encryption_mode"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	MyRole          string             `json:"my_role"`
+	UnreadCount     int64              `json:"unread_count"`
 	PeerUsername    string             `json:"peer_username"`
 	PeerDisplayName string             `json:"peer_display_name"`
 	PeerAvatarUrl   string             `json:"peer_avatar_url"`
@@ -340,6 +343,7 @@ func (q *Queries) ListUserConversations(ctx context.Context, userID pgtype.UUID)
 			&i.EncryptionMode,
 			&i.UpdatedAt,
 			&i.MyRole,
+			&i.UnreadCount,
 			&i.PeerUsername,
 			&i.PeerDisplayName,
 			&i.PeerAvatarUrl,
