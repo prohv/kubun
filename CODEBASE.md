@@ -29,6 +29,10 @@
 - `backend/internal/platform/config/config.go`: `Config`, `Load() (Config, error)` via `caarlos0/env/v11`
 - `backend/internal/platform/logger/logger.go`: `New(appEnv, level)`, `HTTPMiddleware(log, appEnv)` (Zap, no sampling, skips healthchecks, prod logs 4xx/5xx or >200ms)
 - `backend/internal/platform/logger/logger_test.go`: logger and HTTP middleware unit tests
-- `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv) http.Handler`, `healthHandler(status string) http.HandlerFunc` (`/healthz`, `/readyz`, graceful shutdown)
+- `backend/internal/platform/database/db.go`: `NewPool(ctx, databaseURL)`, `MigrateUp(ctx, pool)` (pgxpool + embedded goose)
+- `backend/internal/platform/db/`: sqlc-generated `pgx/v5` queries & models from `backend/queries/*.sql`
+- `backend/migrations/00001_phase1_core.sql`, `embed.go`: Phase 1 schema & embedded `FS`
+- `backend/queries/users.sql`: `PingDB`, `GetUserByID` sqlc queries
+- `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv, readyCheck)`, `healthHandler`, `readyHandler` (`/healthz`, `/readyz`, DB pool + graceful shutdown)
 - `backend/cmd/api/main_test.go`: `TestHealthEndpoints(t *testing.T)`
 - `backend/cmd/worker/main.go`: `main()` background worker skeleton with graceful shutdown

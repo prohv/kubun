@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/kubun/kubun/backend/internal/platform/config"
+	"github.com/kubun/kubun/backend/internal/platform/database"
 	"github.com/kubun/kubun/backend/internal/platform/logger"
 	"go.uber.org/zap"
 )
@@ -32,17 +33,33 @@ func main() {
 	}
 	defer func() { _ = log.Sync() }()
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := database.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Error("failed to connect to database", zap.Error(err))
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	if err := database.MigrateUp(ctx, pool); err != nil {
+		log.Error("failed to run database migrations", zap.Error(err))
+		os.Exit(1)
+	}
+
+	readyCheck := func(c context.Context) error {
+		return pool.Ping(c)
+	}
+
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.APIPort),
-		Handler:           newRouter(log, cfg.AppEnv),
+		Handler:           newRouter(log, cfg.AppEnv, readyCheck),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	go func() {
 		log.Warn("api server starting", zap.Int("port", cfg.APIPort), zap.String("env", cfg.AppEnv))
@@ -64,7 +81,7 @@ func main() {
 	log.Warn("api server stopped")
 }
 
-func newRouter(log *zap.Logger, appEnv string) http.Handler {
+func newRouter(log *zap.Logger, appEnv string, readyCheck func(context.Context) error) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -72,16 +89,32 @@ func newRouter(log *zap.Logger, appEnv string) http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
 
-	r.Get("/healthz", healthHandler("ok"))
-	r.Get("/readyz", healthHandler("ready"))
+	r.Get("/healthz", healthHandler)
+	r.Get("/readyz", readyHandler(readyCheck))
 
 	return r
 }
 
-func healthHandler(status string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
+func healthHandler(w http.ResponseWriter, _ *http.Request) {
+	writeJSONStatus(w, http.StatusOK, "ok")
+}
+
+func readyHandler(check func(context.Context) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if check != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := check(ctx); err != nil {
+				writeJSONStatus(w, http.StatusServiceUnavailable, "unavailable")
+				return
+			}
+		}
+		writeJSONStatus(w, http.StatusOK, "ready")
 	}
+}
+
+func writeJSONStatus(w http.ResponseWriter, code int, status string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 }
