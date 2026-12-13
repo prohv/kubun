@@ -36,7 +36,7 @@
 - `backend/internal/platform/logger/logger_test.go`: logger and HTTP middleware unit tests
 - `backend/internal/platform/database/db.go`: `NewPool(ctx, databaseURL)`, `MigrateUp(ctx, pool)` (pgxpool + embedded goose)
 - `backend/internal/platform/db/`: sqlc-generated `pgx/v5` queries & models from `backend/queries/*.sql`
-- `backend/migrations/00001_phase1_core.sql`, `00002_phase2_intelligence.sql`, `embed.go`: Phase 1 & Phase 2 schemas & embedded `FS`
+- `backend/migrations/00001_phase1_core.sql`, `00002_phase2_intelligence.sql`, `00003_phase2_worker_tuning.sql`, `embed.go`: Phase 1 & Phase 2 schemas & embedded `FS`
 - `backend/internal/platform/httpx/httpx.go`: `WriteJSON`, `WriteError`, `DecodeAndValidate`, `SecurityHeaders`, `CORSMiddleware`
 - `backend/internal/platform/ratelimit/limiter.go`: `Limiter`, `New(limit, window)`, `Allow(key)`, `Middleware`
 - `backend/internal/auth/session.go`: `GenerateToken`, `HashToken`, `SetSessionCookie`, `ClearSessionCookie`, `SetOAuthStateCookie`, `VerifyOAuthStateCookie`
@@ -49,6 +49,8 @@
 - `backend/internal/categories/handler.go`: custom category CRUD and membership-scoped conversation category assignment
 - `backend/internal/consent/store.go`, `handler.go`: conversation AI settings RBAC, transactional consent audit, and live WS updates
 - `backend/internal/ai/types.go`, `validate.go`, `redact.go`, `gemini.go`: `AIProvider` contract, untrusted JSON sanitizer, RE2 + Luhn PII/secret redactor, and `google.golang.org/genai` Gemini provider
+- `backend/internal/worker/store.go`, `worker.go`: event-driven AI worker (`FOR UPDATE SKIP LOCKED`, debounce timers, consent gate, retries/backoff, self-enqueue batching)
+- `backend/internal/intelligence/store.go`, `handler.go`: Global & Contextual intelligence reads, 24h usage, and `pg_advisory_xact_lock` manual refresh quota APIs
 - `backend/internal/ws/hub.go`: `Hub`, `NewHub`, `BroadcastToUsers`, `ServeHTTP` (`coder/websocket`, CSWSH origin check, bounded queues)
 - `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`, `messages.sql`, `categories.sql`, `consent.sql`, `intelligence.sql`: `sqlc` queries
 - `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv, readyCheck)`, `healthHandler`, `readyHandler` (`/healthz`, `/readyz`, DB pool + graceful shutdown)

@@ -7,17 +7,16 @@
 ## 1. Data Flow
 
 ```text
-  [React + Vite SPA] ──(HTTPS + Cookie / WS)──▶ [Go API (chi)]
-         │                                           │       │
-   (PostHog EU,                                      │       ▼
+  [React + Vite SPA] ──(HTTPS + Cookie / WS)──▶ [Go API + In-Process Worker (chi)]
+         │                                           │       │             │
+   (PostHog EU,                                      │       ▼             │
     no message PII)                                  │  [Neon S3 (kubun-media)]
                                                      │   (private, presigned URLs)
-                                                     ▼
-                                            [Neon PostgreSQL]
-                                             (source of truth)
-                                                     ▲
-                                                     │ (FOR UPDATE SKIP LOCKED)
-  [Google Gemini API] ◀──(Redacted Batch)── [Go Worker]
+                                                     ▼                     │
+                                            [Neon PostgreSQL] ◀────────────┘
+                                             (source of truth / SKIP LOCKED)
+                                                                   │
+  [Google Gemini API] ◀──(Redacted Batch, 0 DB locks held)─────────┘
 ```
 
 ---
