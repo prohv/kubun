@@ -13,6 +13,7 @@ export interface ConversationSummary {
   ai_enabled: boolean
   encryption_mode: string
   my_role: 'owner' | 'admin' | 'member'
+  unread_count: number
   peer_username?: string
   peer_display_name?: string
   peer_avatar_url?: string

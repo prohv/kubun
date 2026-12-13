@@ -123,6 +123,11 @@ export function ConversationSidebar({
                 {c.type === 'group' ? 'Group' : 'Direct'} · {c.ai_enabled ? 'AI On' : 'AI Off'}
               </p>
             </div>
+            {c.unread_count > 0 && (
+              <span className="shrink-0 rounded border border-slate-600 px-1.5 py-0.5 text-xs">
+                {c.unread_count}
+              </span>
+            )}
           </button>
         ))}
         {conversations.data?.conversations.length === 0 && (

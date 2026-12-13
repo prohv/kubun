@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { AuthUser } from '../auth/types'
+import { useMarkAsRead } from '../messaging/api'
 import { MessageTimeline } from '../messaging/MessageTimeline'
+import { useRealtimeSync } from '../messaging/useRealtimeSync'
 import { useConversations } from './api'
 import { ConversationSidebar } from './ConversationSidebar'
 import { GroupInfoPanel } from './GroupInfoPanel'
@@ -21,7 +23,9 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
     return token ? token : null
   })
 
+  useRealtimeSync(user.id)
   const conversations = useConversations()
+  const markRead = useMarkAsRead(selectedId ?? '')
 
   const active = conversations.data?.conversations.find((c) => c.id === selectedId) ?? null
   const activeTitle = active
@@ -71,15 +75,27 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
                   </p>
                 </div>
               </div>
-              {active.type === 'group' && (
-                <button
-                  type="button"
-                  onClick={() => setShowGroupInfo((v) => !v)}
-                  className="shrink-0 rounded border border-slate-700 px-2.5 py-1 text-xs"
-                >
-                  {showGroupInfo ? 'Hide Info' : 'Group Info'}
-                </button>
-              )}
+              <div className="flex shrink-0 items-center gap-2">
+                {active.unread_count > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => markRead.mutate(undefined)}
+                    disabled={markRead.isPending}
+                    className="rounded border border-slate-700 px-2.5 py-1 text-xs"
+                  >
+                    Mark as Read ({active.unread_count})
+                  </button>
+                )}
+                {active.type === 'group' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowGroupInfo((v) => !v)}
+                    className="rounded border border-slate-700 px-2.5 py-1 text-xs"
+                  >
+                    {showGroupInfo ? 'Hide Info' : 'Group Info'}
+                  </button>
+                )}
+              </div>
             </header>
 
             <div className="flex flex-1 min-h-0 flex-col md:flex-row">
