@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/kubun/kubun/backend/internal/auth"
 	"github.com/kubun/kubun/backend/internal/conversations"
+	"github.com/kubun/kubun/backend/internal/invitations"
 	"github.com/kubun/kubun/backend/internal/platform/config"
 	"github.com/kubun/kubun/backend/internal/platform/database"
 	"github.com/kubun/kubun/backend/internal/platform/db"
@@ -79,6 +80,7 @@ func main() {
 	)
 	usersHandler := users.NewHandler(queries, log)
 	conversationsHandler := conversations.NewHandler(conversations.NewPGStore(pool), log)
+	invitationsHandler := invitations.NewHandler(invitations.NewPGStore(pool), log)
 
 	deps := routerDeps{
 		log:                  log,
@@ -89,6 +91,7 @@ func main() {
 		authHandler:          authHandler,
 		usersHandler:         usersHandler,
 		conversationsHandler: conversationsHandler,
+		invitationsHandler:   invitationsHandler,
 	}
 
 	srv := &http.Server{
@@ -129,6 +132,7 @@ type routerDeps struct {
 	authHandler          *auth.Handler
 	usersHandler         *users.Handler
 	conversationsHandler *conversations.Handler
+	invitationsHandler   *invitations.Handler
 }
 
 func newRouter(deps routerDeps) http.Handler {
@@ -192,6 +196,24 @@ func newRouter(deps routerDeps) http.Handler {
 				cr.Post("/{id}/members", deps.conversationsHandler.AddMember)
 				cr.Patch("/{id}/members/{userId}", deps.conversationsHandler.UpdateMemberRole)
 				cr.Delete("/{id}/members/{userId}", deps.conversationsHandler.RemoveMember)
+
+				if deps.invitationsHandler != nil {
+					cr.Get("/{id}/invitations", deps.invitationsHandler.List)
+					cr.Post("/{id}/invitations", deps.invitationsHandler.Create)
+				}
+			})
+		}
+
+		if deps.invitationsHandler != nil {
+			api.Route("/invitations", func(ir chi.Router) {
+				ir.Use(auth.RequireAuth(deps.sessionStore))
+				ir.Use(auth.RequireOnboarded)
+				ir.Post("/{id}/revoke", deps.invitationsHandler.Revoke)
+
+				ir.Group(func(jr chi.Router) {
+					jr.Use(authLimiter.Middleware)
+					jr.Post("/join", deps.invitationsHandler.Join)
+				})
 			})
 		}
 	})
