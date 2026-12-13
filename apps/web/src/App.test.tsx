@@ -52,17 +52,26 @@ describe('App auth flow', () => {
   })
 
   it('renders authenticated workspace when onboarded', async () => {
-    apiRequestMock.mockResolvedValueOnce({
-      user: {
-        id: 'u-1',
-        username: 'alice',
-        display_name: 'Alice',
-        email: 'alice@example.com',
-        avatar_url: '',
-        needs_username: false,
-      },
+    apiRequestMock.mockImplementation((path: string) => {
+      if (path === '/auth/session') {
+        return Promise.resolve({
+          user: {
+            id: 'u-1',
+            username: 'alice',
+            display_name: 'Alice',
+            email: 'alice@example.com',
+            avatar_url: '',
+            needs_username: false,
+          },
+        })
+      }
+      if (path === '/conversations') {
+        return Promise.resolve({ conversations: [] })
+      }
+      return Promise.resolve({})
     })
     renderApp()
     expect(await screen.findByText('@alice')).toBeInTheDocument()
+    expect(await screen.findByText(/no conversations yet/i)).toBeInTheDocument()
   })
 })
