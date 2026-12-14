@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/kubun/kubun/backend/internal/consent"
 	"github.com/kubun/kubun/backend/internal/conversations"
 	"github.com/kubun/kubun/backend/internal/e2ee"
 	"github.com/kubun/kubun/backend/internal/intelligence"
@@ -30,7 +31,16 @@ func setupConcurrencyDB(t *testing.T) *pgxpool.Pool {
 	ctx := context.Background()
 	pool, err := database.NewPool(ctx, dsn)
 	require.NoError(t, err)
-	t.Cleanup(pool.Close)
+
+	lockConn, err := pool.Acquire(ctx)
+	require.NoError(t, err)
+	_, err = lockConn.Exec(ctx, `SELECT pg_advisory_lock(84729104)`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = lockConn.Exec(context.Background(), `SELECT pg_advisory_unlock(84729104)`)
+		lockConn.Release()
+		pool.Close()
+	})
 
 	require.NoError(t, database.MigrateUp(ctx, pool))
 
@@ -132,6 +142,10 @@ func TestPostgresConcurrency(t *testing.T) {
 	require.Equal(t, int32(1), noRows.Load())
 
 	// 3. 15 concurrent manual refreshes -> advisory lock strictly caps at 10.
+	consentStore := consent.NewPGStore(pool)
+	_, _, err = consentStore.RecordConsent(ctx, group.ID, bob, "granted", 1)
+	require.NoError(t, err)
+
 	intelStore := intelligence.NewPGStore(pool)
 	var queued atomic.Int32
 	var quotaHit atomic.Int32

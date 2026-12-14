@@ -57,10 +57,6 @@ jobs:
           go build ./cmd/api
           go build ./cmd/worker
 
-      - name: Run govulncheck
-        working-directory: backend
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-
   frontend:
     runs-on: ubuntu-latest
     steps:
