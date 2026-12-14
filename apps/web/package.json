@@ -41,6 +41,7 @@
     "tailwindcss": "latest",
     "typescript": "^6.0.0",
     "typescript-eslint": "latest",
+    "vite": "latest",
     "vitest": "latest"
   }
 }
