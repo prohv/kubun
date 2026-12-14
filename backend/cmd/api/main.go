@@ -112,6 +112,7 @@ func main() {
 		log:                  log,
 		appEnv:               cfg.AppEnv,
 		frontendOrigin:       cfg.FrontendOrigin,
+		trustedProxyHops:     cfg.TrustedProxyHops,
 		readyCheck:           func(c context.Context) error { return pool.Ping(c) },
 		sessionStore:         queries,
 		authHandler:          authHandler,
@@ -159,6 +160,7 @@ type routerDeps struct {
 	log                  *zap.Logger
 	appEnv               string
 	frontendOrigin       string
+	trustedProxyHops     int
 	readyCheck           func(context.Context) error
 	sessionStore         auth.SessionStore
 	authHandler          *auth.Handler
@@ -175,7 +177,6 @@ type routerDeps struct {
 func newRouter(deps routerDeps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
 	r.Use(httpx.SecurityHeaders)
 	r.Use(httpx.CORSMiddleware(deps.frontendOrigin))
 	r.Use(logger.HTTPMiddleware(deps.log, deps.appEnv))
@@ -184,9 +185,28 @@ func newRouter(deps routerDeps) http.Handler {
 	r.Get("/healthz", healthHandler)
 	r.Get("/readyz", readyHandler(deps.readyCheck))
 
-	authLimiter := ratelimit.New(30, time.Minute)
-	lookupLimiter := ratelimit.New(60, time.Minute)
-	msgSendLimiter := ratelimit.New(60, time.Minute)
+	ipKeyFn := func(req *http.Request) string {
+		return ratelimit.ClientIPWithProxy(req, deps.trustedProxyHops)
+	}
+	userKeyFn := func(req *http.Request) string {
+		if u, ok := auth.UserFromContext(req.Context()); ok {
+			return u.UserID.String()
+		}
+		return ""
+	}
+
+	authIPLimiter := ratelimit.New(30, time.Minute)
+	sharedIPLimiter := ratelimit.New(300, time.Minute)
+	lookupUserLimiter := ratelimit.New(60, time.Minute)
+	msgUserLimiter := ratelimit.New(60, time.Minute)
+	writeUserLimiter := ratelimit.New(30, time.Minute)
+	inviteJoinUserLimiter := ratelimit.New(10, time.Minute)
+
+	authLimit := authIPLimiter.MiddlewareWithKey(ipKeyFn)
+	lookupLimit := ratelimit.HybridMiddleware(lookupUserLimiter, sharedIPLimiter, userKeyFn, ipKeyFn)
+	msgSendLimit := ratelimit.HybridMiddleware(msgUserLimiter, sharedIPLimiter, userKeyFn, ipKeyFn)
+	writeLimit := ratelimit.HybridMiddleware(writeUserLimiter, sharedIPLimiter, userKeyFn, ipKeyFn)
+	inviteJoinLimit := ratelimit.HybridMiddleware(inviteJoinUserLimiter, sharedIPLimiter, userKeyFn, ipKeyFn)
 
 	// Long-lived WebSocket endpoint (must not use HTTP request timeout middleware).
 	if deps.wsHub != nil {
@@ -203,7 +223,7 @@ func newRouter(deps routerDeps) http.Handler {
 
 		if deps.authHandler != nil {
 			api.Route("/auth", func(ar chi.Router) {
-				ar.Use(authLimiter.Middleware)
+				ar.Use(authLimit)
 				ar.Get("/google", deps.authHandler.GoogleLogin)
 				ar.Get("/google/callback", deps.authHandler.GoogleCallback)
 				ar.Post("/logout", deps.authHandler.Logout)
@@ -224,7 +244,7 @@ func newRouter(deps routerDeps) http.Handler {
 
 				ur.Group(func(lr chi.Router) {
 					lr.Use(auth.RequireOnboarded)
-					lr.Use(lookupLimiter.Middleware)
+					lr.Use(lookupLimit)
 					lr.Get("/lookup", deps.usersHandler.Lookup)
 				})
 			})
@@ -235,36 +255,36 @@ func newRouter(deps routerDeps) http.Handler {
 				cr.Use(auth.RequireAuth(deps.sessionStore))
 				cr.Use(auth.RequireOnboarded)
 				cr.Get("/", deps.conversationsHandler.List)
-				cr.Post("/", deps.conversationsHandler.Create)
+				cr.With(writeLimit).Post("/", deps.conversationsHandler.Create)
 				cr.Get("/{id}", deps.conversationsHandler.Get)
-				cr.Patch("/{id}", deps.conversationsHandler.Update)
+				cr.With(writeLimit).Patch("/{id}", deps.conversationsHandler.Update)
 				cr.Post("/{id}/leave", deps.conversationsHandler.Leave)
 				cr.Get("/{id}/members", deps.conversationsHandler.ListMembers)
-				cr.Post("/{id}/members", deps.conversationsHandler.AddMember)
-				cr.Patch("/{id}/members/{userId}", deps.conversationsHandler.UpdateMemberRole)
+				cr.With(writeLimit).Post("/{id}/members", deps.conversationsHandler.AddMember)
+				cr.With(writeLimit).Patch("/{id}/members/{userId}", deps.conversationsHandler.UpdateMemberRole)
 				cr.Delete("/{id}/members/{userId}", deps.conversationsHandler.RemoveMember)
 
 				if deps.invitationsHandler != nil {
 					cr.Get("/{id}/invitations", deps.invitationsHandler.List)
-					cr.Post("/{id}/invitations", deps.invitationsHandler.Create)
+					cr.With(writeLimit).Post("/{id}/invitations", deps.invitationsHandler.Create)
 				}
 
 				if deps.messagesHandler != nil {
 					cr.Get("/{id}/messages", deps.messagesHandler.List)
-					cr.With(msgSendLimiter.Middleware).Post("/{id}/messages", deps.messagesHandler.Send)
+					cr.With(msgSendLimit).Post("/{id}/messages", deps.messagesHandler.Send)
 					cr.Post("/{id}/read", deps.messagesHandler.MarkRead)
 					cr.Get("/{id}/unread", deps.messagesHandler.GetUnread)
 				}
 
 				if deps.categoriesHandler != nil {
-					cr.Put("/{id}/category", deps.categoriesHandler.Assign)
+					cr.With(writeLimit).Put("/{id}/category", deps.categoriesHandler.Assign)
 					cr.Delete("/{id}/category", deps.categoriesHandler.Clear)
 				}
 
 				if deps.consentHandler != nil {
 					cr.Get("/{id}/ai-settings", deps.consentHandler.GetAISettings)
-					cr.Patch("/{id}/ai-settings", deps.consentHandler.UpdateAISettings)
-					cr.Post("/{id}/consent", deps.consentHandler.RecordConsent)
+					cr.With(writeLimit).Patch("/{id}/ai-settings", deps.consentHandler.UpdateAISettings)
+					cr.With(writeLimit).Post("/{id}/consent", deps.consentHandler.RecordConsent)
 				}
 
 				if deps.intelligenceHandler != nil {
@@ -288,8 +308,8 @@ func newRouter(deps routerDeps) http.Handler {
 				catr.Use(auth.RequireAuth(deps.sessionStore))
 				catr.Use(auth.RequireOnboarded)
 				catr.Get("/", deps.categoriesHandler.List)
-				catr.Post("/", deps.categoriesHandler.Create)
-				catr.Patch("/{id}", deps.categoriesHandler.Update)
+				catr.With(writeLimit).Post("/", deps.categoriesHandler.Create)
+				catr.With(writeLimit).Patch("/{id}", deps.categoriesHandler.Update)
 				catr.Delete("/{id}", deps.categoriesHandler.Delete)
 			})
 		}
@@ -310,7 +330,7 @@ func newRouter(deps routerDeps) http.Handler {
 				ir.Post("/{id}/revoke", deps.invitationsHandler.Revoke)
 
 				ir.Group(func(jr chi.Router) {
-					jr.Use(authLimiter.Middleware)
+					jr.Use(inviteJoinLimit)
 					jr.Post("/join", deps.invitationsHandler.Join)
 				})
 			})

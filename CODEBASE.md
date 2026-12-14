@@ -34,14 +34,14 @@
 ## Backend (`backend`)
 - `backend/go.mod`: Go 1.26.4 module (`github.com/kubun/kubun/backend`)
 - `backend/sqlc.yaml`: sqlc v2 config (`pgx/v5`, `migrations/` -> `internal/platform/db`)
-- `backend/internal/platform/config/config.go`: `Config`, `Load() (Config, error)` via `caarlos0/env/v11`
+- `backend/internal/platform/config/config.go`, `config_test.go`: `Config`, `Validate()`, `Load()` via `caarlos0/env/v11`
 - `backend/internal/platform/logger/logger.go`: `New(appEnv, level)`, `HTTPMiddleware(log, appEnv)` (Zap, no sampling, skips healthchecks, prod logs 4xx/5xx or >200ms)
 - `backend/internal/platform/logger/logger_test.go`: logger and HTTP middleware unit tests
 - `backend/internal/platform/database/db.go`: `NewPool(ctx, databaseURL)`, `MigrateUp(ctx, pool)` (pgxpool + embedded goose)
 - `backend/internal/platform/db/`: sqlc-generated `pgx/v5` queries & models from `backend/queries/*.sql`
 - `backend/migrations/00001_phase1_core.sql`, `00002_phase2_intelligence.sql`, `00003_phase2_worker_tuning.sql`, `embed.go`: Phase 1 & Phase 2 schemas & embedded `FS`
-- `backend/internal/platform/httpx/httpx.go`: `WriteJSON`, `WriteError`, `DecodeAndValidate`, `SecurityHeaders`, `CORSMiddleware`
-- `backend/internal/platform/ratelimit/limiter.go`: `Limiter`, `New(limit, window)`, `Allow(key)`, `Middleware`
+- `backend/internal/platform/httpx/httpx.go`, `httpx_test.go`: `WriteJSON`, `WriteError`, `DecodeAndValidate`, `SecurityHeaders`, `CORSMiddleware`
+- `backend/internal/platform/ratelimit/limiter.go`, `limiter_test.go`: `Limiter`, `New`, `Allow`, `Middleware`, `MiddlewareWithKey`, `HybridMiddleware`, `ClientIPWithProxy`
 - `backend/internal/auth/session.go`: `GenerateToken`, `HashToken`, `SetSessionCookie`, `ClearSessionCookie`, `SetOAuthStateCookie`, `VerifyOAuthStateCookie`
 - `backend/internal/auth/middleware.go`: `RequireAuth(store)`, `RequireOnboarded`, `CSRFMiddleware(allowedOrigin)`
 - `backend/internal/auth/google.go`, `handler.go`: `GoogleOIDCProvider`, `Handler` (`/auth/google`, `/callback`, `/session`, `/logout`)
