@@ -9,6 +9,8 @@
 - `docker-compose.yml`: local PostgreSQL 17 service (`kubun-postgres`)
 - `.env.example`: environment variable template (DB, API, OAuth, Gemini, Vite)
 - `Makefile`: dev, DB, build, test, and sqlc shortcuts
+- `.github/workflows/ci.yml`: GitHub Actions CI (Postgres 17, `go test -race`, `govulncheck`, frontend checks, Docker build)
+- `render.yaml`, `backend/Dockerfile`: Render free-tier Web Service (distroless Go API + in-process worker) and Static SPA blueprint
 - `DIAGRAMS.md`: living ASCII Data Flow, State Machine, and Sequence Flow diagrams
 
 ## Frontend (`apps/web`)
