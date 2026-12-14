@@ -5,9 +5,9 @@ WHERE id = $1
 RETURNING last_sequence;
 
 -- name: InsertMessage :one
-INSERT INTO messages (conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, created_at, edited_at, deleted_at;
+INSERT INTO messages (conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, encryption_mode, e2ee_epoch, sender_device_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING *;
 
 -- name: ListMessagesBefore :many
 SELECT
@@ -21,6 +21,9 @@ SELECT
     m.message_type,
     CASE WHEN m.deleted_at IS NOT NULL THEN '' ELSE m.body END::text AS body,
     m.reply_to_message_id,
+    m.encryption_mode,
+    m.e2ee_epoch,
+    m.sender_device_id,
     m.created_at,
     m.edited_at,
     m.deleted_at
@@ -51,13 +54,13 @@ WHERE m.id = $1;
 UPDATE messages
 SET body = $2, edited_at = now()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, created_at, edited_at, deleted_at;
+RETURNING *;
 
 -- name: SoftDeleteMessage :one
 UPDATE messages
 SET body = '', deleted_at = now()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, created_at, edited_at, deleted_at;
+RETURNING *;
 
 -- name: GetLatestMessageInConversation :one
 SELECT id, sequence_number

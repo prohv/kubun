@@ -116,6 +116,7 @@ func (s *PGStore) SendMessage(ctx context.Context, conversationID, senderID pgty
 		MessageType:      "text",
 		Body:             body,
 		ReplyToMessageID: replyTo,
+		EncryptionMode:   "server_managed",
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError

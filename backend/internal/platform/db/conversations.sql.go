@@ -63,7 +63,7 @@ func (q *Queries) CountActiveOwners(ctx context.Context, conversationID pgtype.U
 const createConversation = `-- name: CreateConversation :one
 INSERT INTO conversations (type, name, avatar_url, created_by, ai_enabled, encryption_mode)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, type, name, avatar_url, created_by, ai_enabled, encryption_mode, last_sequence, created_at, updated_at
+RETURNING id, type, name, avatar_url, created_by, ai_enabled, encryption_mode, last_sequence, created_at, updated_at, e2ee_epoch
 `
 
 type CreateConversationParams struct {
@@ -96,12 +96,13 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 		&i.LastSequence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.E2eeEpoch,
 	)
 	return i, err
 }
 
 const findDirectConversation = `-- name: FindDirectConversation :one
-SELECT c.id, c.type, c.name, c.avatar_url, c.created_by, c.ai_enabled, c.encryption_mode, c.last_sequence, c.created_at, c.updated_at
+SELECT c.id, c.type, c.name, c.avatar_url, c.created_by, c.ai_enabled, c.encryption_mode, c.last_sequence, c.created_at, c.updated_at, c.e2ee_epoch
 FROM conversations c
 JOIN conversation_members m1 ON m1.conversation_id = c.id AND m1.user_id = $1::uuid AND m1.left_at IS NULL
 JOIN conversation_members m2 ON m2.conversation_id = c.id AND m2.user_id = $2::uuid AND m2.left_at IS NULL
@@ -128,6 +129,7 @@ func (q *Queries) FindDirectConversation(ctx context.Context, arg FindDirectConv
 		&i.LastSequence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.E2eeEpoch,
 	)
 	return i, err
 }
@@ -389,7 +391,7 @@ const updateConversation = `-- name: UpdateConversation :one
 UPDATE conversations
 SET name = $2, avatar_url = $3, updated_at = now()
 WHERE id = $1
-RETURNING id, type, name, avatar_url, created_by, ai_enabled, encryption_mode, last_sequence, created_at, updated_at
+RETURNING id, type, name, avatar_url, created_by, ai_enabled, encryption_mode, last_sequence, created_at, updated_at, e2ee_epoch
 `
 
 type UpdateConversationParams struct {
@@ -412,6 +414,7 @@ func (q *Queries) UpdateConversation(ctx context.Context, arg UpdateConversation
 		&i.LastSequence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.E2eeEpoch,
 	)
 	return i, err
 }

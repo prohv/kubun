@@ -493,6 +493,7 @@ JOIN users u ON u.id = m.sender_id
 WHERE m.conversation_id = $1
   AND m.sequence_number > $2
   AND m.deleted_at IS NULL
+  AND m.encryption_mode = 'server_managed'
 ORDER BY m.sequence_number ASC
 LIMIT $3
 `

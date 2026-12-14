@@ -39,7 +39,7 @@
 - `backend/internal/platform/logger/logger_test.go`: logger and HTTP middleware unit tests
 - `backend/internal/platform/database/db.go`: `NewPool(ctx, databaseURL)`, `MigrateUp(ctx, pool)` (pgxpool + embedded goose)
 - `backend/internal/platform/db/`: sqlc-generated `pgx/v5` queries & models from `backend/queries/*.sql`
-- `backend/migrations/00001_phase1_core.sql`, `00002_phase2_intelligence.sql`, `00003_phase2_worker_tuning.sql`, `embed.go`: Phase 1 & Phase 2 schemas & embedded `FS`
+- `backend/migrations/00001_phase1_core.sql`, `00002_phase2_intelligence.sql`, `00003_phase2_worker_tuning.sql`, `00004_phase3_e2ee.sql`, `embed.go`: Phase 1, 2 & 3 schemas & embedded `FS`
 - `backend/internal/platform/httpx/httpx.go`, `httpx_test.go`: `WriteJSON`, `WriteError`, `DecodeAndValidate`, `SecurityHeaders`, `CORSMiddleware`
 - `backend/internal/platform/ratelimit/limiter.go`, `limiter_test.go`: `Limiter`, `New`, `Allow`, `Middleware`, `MiddlewareWithKey`, `HybridMiddleware`, `ClientIPWithProxy`
 - `backend/internal/auth/session.go`: `GenerateToken`, `HashToken`, `SetSessionCookie`, `ClearSessionCookie`, `SetOAuthStateCookie`, `VerifyOAuthStateCookie`
@@ -55,7 +55,7 @@
 - `backend/internal/worker/store.go`, `worker.go`: event-driven AI worker (`FOR UPDATE SKIP LOCKED`, debounce timers, consent gate, retries/backoff, self-enqueue batching)
 - `backend/internal/intelligence/store.go`, `handler.go`: Global & Contextual intelligence reads, 24h usage, and `pg_advisory_xact_lock` manual refresh quota APIs
 - `backend/internal/ws/hub.go`: `Hub`, `NewHub`, `BroadcastToUsers`, `ServeHTTP` (`coder/websocket`, CSWSH origin check, bounded queues)
-- `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`, `messages.sql`, `categories.sql`, `consent.sql`, `intelligence.sql`: `sqlc` queries
+- `backend/queries/users.sql`, `auth.sql`, `conversations.sql`, `invitations.sql`, `messages.sql`, `categories.sql`, `consent.sql`, `intelligence.sql`, `e2ee.sql`: `sqlc` queries
 - `backend/cmd/api/main.go`: `main()`, `newRouter(log, appEnv, readyCheck)`, `healthHandler`, `readyHandler` (`/healthz`, `/readyz`, DB pool + graceful shutdown)
 - `backend/cmd/api/main_test.go`: `TestHealthEndpoints(t *testing.T)`
 - `backend/cmd/worker/main.go`: `main()` background worker skeleton with graceful shutdown

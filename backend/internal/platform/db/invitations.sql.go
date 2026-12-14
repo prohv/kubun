@@ -73,6 +73,25 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 	return i, err
 }
 
+const deleteExpiredInvitationsBatch = `-- name: DeleteExpiredInvitationsBatch :execrows
+DELETE FROM invitations
+WHERE id IN (
+    SELECT id
+    FROM invitations
+    WHERE expires_at < now() - interval '7 days'
+       OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')
+    LIMIT $1
+)
+`
+
+func (q *Queries) DeleteExpiredInvitationsBatch(ctx context.Context, limit int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredInvitationsBatch, limit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getInvitationConversationByHash = `-- name: GetInvitationConversationByHash :one
 SELECT conversation_id, revoked_at, expires_at, max_uses, use_count
 FROM invitations

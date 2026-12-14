@@ -69,6 +69,7 @@ type Conversation struct {
 	LastSequence   int64              `json:"last_sequence"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	E2eeEpoch      int64              `json:"e2ee_epoch"`
 }
 
 type ConversationCategory struct {
@@ -87,6 +88,25 @@ type ConversationMember struct {
 	LeftAt            pgtype.Timestamptz `json:"left_at"`
 	ConsentStatus     string             `json:"consent_status"`
 	LastReadMessageID pgtype.UUID        `json:"last_read_message_id"`
+}
+
+type E2eeCommit struct {
+	ID             pgtype.UUID        `json:"id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	SenderDeviceID pgtype.UUID        `json:"sender_device_id"`
+	Epoch          int64              `json:"epoch"`
+	CommitPayload  []byte             `json:"commit_payload"`
+	WelcomePayload []byte             `json:"welcome_payload"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type E2eeKeyPackage struct {
+	ID         pgtype.UUID        `json:"id"`
+	UserID     pgtype.UUID        `json:"user_id"`
+	DeviceID   pgtype.UUID        `json:"device_id"`
+	KeyPackage []byte             `json:"key_package"`
+	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type IntelligenceSnapshot struct {
@@ -122,6 +142,9 @@ type Message struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	EditedAt         pgtype.Timestamptz `json:"edited_at"`
 	DeletedAt        pgtype.Timestamptz `json:"deleted_at"`
+	EncryptionMode   string             `json:"encryption_mode"`
+	E2eeEpoch        pgtype.Int8        `json:"e2ee_epoch"`
+	SenderDeviceID   pgtype.UUID        `json:"sender_device_id"`
 }
 
 type OauthAccount struct {
@@ -165,4 +188,14 @@ type User struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	DeletedAt   pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type UserDevice struct {
+	ID             pgtype.UUID        `json:"id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	DeviceLabel    string             `json:"device_label"`
+	IdentityPubKey []byte             `json:"identity_pub_key"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	LastSeenAt     pgtype.Timestamptz `json:"last_seen_at"`
+	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
 }
