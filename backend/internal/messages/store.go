@@ -31,12 +31,24 @@ var (
 	ErrForbidden      = errors.New("forbidden")
 	ErrInvalidReplyTo = errors.New("invalid reply_to_message_id")
 	ErrAlreadyDeleted = errors.New("message already deleted")
+	ErrE2EERequired   = errors.New("conversation requires e2ee encrypted messages")
+	ErrE2EEConflict   = errors.New("conversation is not in e2ee mode")
+	ErrInvalidDevice  = errors.New("invalid or revoked sender device")
 )
+
+// SendParams captures message body and optional E2EE envelope fields.
+type SendParams struct {
+	Body           string
+	ReplyTo        pgtype.UUID
+	EncryptionMode string
+	E2EEEpoch      pgtype.Int8
+	SenderDeviceID pgtype.UUID
+}
 
 // Store abstracts message and read-state persistence for testing.
 type Store interface {
 	ListMessages(ctx context.Context, conversationID, userID pgtype.UUID, beforeSeq int64) ([]db.ListMessagesBeforeRow, error)
-	SendMessage(ctx context.Context, conversationID, senderID pgtype.UUID, body string, replyTo pgtype.UUID) (db.Message, []pgtype.UUID, error)
+	SendMessage(ctx context.Context, conversationID, senderID pgtype.UUID, params SendParams) (db.Message, []pgtype.UUID, error)
 	EditMessage(ctx context.Context, messageID, actorID pgtype.UUID, body string) (db.Message, []pgtype.UUID, error)
 	DeleteMessage(ctx context.Context, messageID, actorID pgtype.UUID) (db.Message, []pgtype.UUID, error)
 	MarkRead(ctx context.Context, conversationID, userID, messageID pgtype.UUID) (int64, error)
@@ -84,7 +96,12 @@ func (s *PGStore) ListMessages(ctx context.Context, conversationID, userID pgtyp
 	})
 }
 
-func (s *PGStore) SendMessage(ctx context.Context, conversationID, senderID pgtype.UUID, body string, replyTo pgtype.UUID) (db.Message, []pgtype.UUID, error) {
+func (s *PGStore) SendMessage(ctx context.Context, conversationID, senderID pgtype.UUID, params SendParams) (db.Message, []pgtype.UUID, error) {
+	encMode := params.EncryptionMode
+	if encMode == "" {
+		encMode = "server_managed"
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return db.Message{}, nil, err
@@ -104,6 +121,27 @@ func (s *PGStore) SendMessage(ctx context.Context, conversationID, senderID pgty
 		return db.Message{}, nil, err
 	}
 
+	if conv.EncryptionMode == "e2ee" && encMode != "e2ee" {
+		return db.Message{}, nil, ErrE2EERequired
+	}
+	if conv.EncryptionMode != "e2ee" && encMode == "e2ee" {
+		return db.Message{}, nil, ErrE2EEConflict
+	}
+	if encMode == "e2ee" {
+		if !params.SenderDeviceID.Valid || !params.E2EEEpoch.Valid || params.E2EEEpoch.Int64 < 1 {
+			return db.Message{}, nil, ErrInvalidDevice
+		}
+		if _, err := q.GetActiveUserDevice(ctx, db.GetActiveUserDeviceParams{
+			ID:     params.SenderDeviceID,
+			UserID: senderID,
+		}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return db.Message{}, nil, ErrInvalidDevice
+			}
+			return db.Message{}, nil, err
+		}
+	}
+
 	seq, err := q.NextConversationSequence(ctx, conversationID)
 	if err != nil {
 		return db.Message{}, nil, err
@@ -114,8 +152,11 @@ func (s *PGStore) SendMessage(ctx context.Context, conversationID, senderID pgty
 		SenderID:         senderID,
 		SequenceNumber:   seq,
 		MessageType:      "text",
-		Body:             body,
-		ReplyToMessageID: replyTo,
+		Body:             params.Body,
+		ReplyToMessageID: params.ReplyTo,
+		EncryptionMode:   encMode,
+		E2eeEpoch:        params.E2EEEpoch,
+		SenderDeviceID:   params.SenderDeviceID,
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -138,7 +179,7 @@ func (s *PGStore) SendMessage(ctx context.Context, conversationID, senderID pgty
 		shouldSchedule bool
 		scheduleDelay  time.Duration
 	)
-	if conv.AiEnabled && conv.EncryptionMode != "e2ee" {
+	if conv.AiEnabled && conv.EncryptionMode != "e2ee" && encMode == "server_managed" {
 		var lastProcessedSeq int64
 		state, err := q.GetAIProcessingState(ctx, conversationID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {

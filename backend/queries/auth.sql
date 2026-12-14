@@ -52,3 +52,13 @@ WHERE token_hash = $1 AND revoked_at IS NULL;
 UPDATE sessions
 SET revoked_at = now()
 WHERE user_id = $1 AND revoked_at IS NULL;
+
+-- name: DeleteExpiredSessionsBatch :execrows
+DELETE FROM sessions
+WHERE id IN (
+    SELECT id
+    FROM sessions
+    WHERE expires_at < now() - interval '1 day'
+       OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')
+    LIMIT $1
+);

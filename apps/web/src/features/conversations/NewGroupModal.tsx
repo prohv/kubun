@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Search, Users, X } from 'lucide-react'
 import { ApiError } from '../../lib/api'
 import { useCreateGroupConversation, useLookupUsers } from './api'
 import type { PublicUser } from './types'
@@ -38,15 +39,25 @@ export function NewGroupModal({ currentUserId, onClose, onCreated }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-4 text-slate-100"
+        className="w-full max-w-md rounded-3xl border border-slate-100 dark:border-white/10 bg-white dark:bg-[#171A2B] p-6 space-y-4 text-slate-900 dark:text-slate-100 shadow-2xl"
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold">New Group</h3>
-          <button type="button" onClick={onClose} className="text-xs text-slate-400">
-            Close
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-violet-50 dark:bg-violet-500/15 text-[#7C3AED] dark:text-violet-300">
+              <Users className="h-4 w-4" />
+            </div>
+            <h3 className="text-[16px] font-semibold tracking-tight">New Group</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10"
+          >
+            <X className="h-4 w-4" />
           </button>
         </div>
 
@@ -58,33 +69,37 @@ export function NewGroupModal({ currentUserId, onClose, onCreated }: Props) {
           required
           minLength={2}
           maxLength={80}
-          className="w-full rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
+          className="w-full rounded-2xl bg-[#F4F5F9] dark:bg-[#1C1F33] px-4 py-2.5 text-[13.5px] focus:outline-none focus:ring-2 focus:ring-violet-500/40"
         />
 
-        <div className="space-y-2">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Add members by username..."
-            className="w-full rounded border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm"
-          />
+        <div className="space-y-2.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Add members by username..."
+              className="w-full rounded-full bg-[#F4F5F9] dark:bg-[#1C1F33] py-2 pl-9 pr-4 text-[13px] focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+            />
+          </div>
           {selected.length > 0 && (
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {selected.map((u) => (
                 <button
                   key={u.id}
                   type="button"
                   onClick={() => toggleUser(u)}
-                  className="rounded border border-slate-700 px-2 py-0.5 text-xs"
+                  className="inline-flex items-center gap-1 rounded-full bg-violet-50 dark:bg-violet-500/15 px-2.5 py-1 text-xs font-medium text-[#7C3AED] dark:text-violet-300"
                 >
-                  @{u.username} ×
+                  <span>@{u.username}</span>
+                  <X className="h-3 w-3" />
                 </button>
               ))}
             </div>
           )}
           {search.trim().length >= 2 && lookup.data && (
-            <div className="max-h-36 overflow-y-auto rounded border border-slate-800 divide-y divide-slate-800">
+            <div className="max-h-36 overflow-y-auto rounded-2xl border border-slate-100 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/[0.06]">
               {lookup.data.users
                 .filter((u) => u.id !== currentUserId)
                 .map((u) => {
@@ -94,10 +109,12 @@ export function NewGroupModal({ currentUserId, onClose, onCreated }: Props) {
                       key={u.id}
                       type="button"
                       onClick={() => toggleUser(u)}
-                      className="flex w-full items-center justify-between p-2 text-xs hover:bg-slate-900"
+                      className="flex w-full items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-white/[0.04]"
                     >
                       <span>@{u.username}</span>
-                      <span>{isPicked ? 'Added' : 'Add'}</span>
+                      <span className="font-semibold text-[#7C3AED] dark:text-violet-400">
+                        {isPicked ? 'Added' : 'Add'}
+                      </span>
                     </button>
                   )
                 })}
@@ -106,25 +123,25 @@ export function NewGroupModal({ currentUserId, onClose, onCreated }: Props) {
         </div>
 
         {createGroup.error && (
-          <p className="text-xs text-rose-400">
+          <p className="text-xs text-rose-500">
             {createGroup.error instanceof ApiError
               ? createGroup.error.message
               : 'Failed to create group'}
           </p>
         )}
 
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
             onClick={onClose}
-            className="rounded border border-slate-700 px-3 py-1.5 text-xs"
+            className="rounded-full bg-[#F4F5F9] dark:bg-[#1C1F33] px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={createGroup.isPending || name.trim().length < 2}
-            className="rounded border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs disabled:opacity-50"
+            className="rounded-full bg-[#7C3AED] px-5 py-2 text-xs font-semibold text-white shadow-sm shadow-violet-600/20 hover:bg-[#6D28D9] disabled:opacity-40 transition cursor-pointer"
           >
             {createGroup.isPending ? 'Creating...' : 'Create Group'}
           </button>

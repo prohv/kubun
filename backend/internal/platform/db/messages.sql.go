@@ -165,9 +165,9 @@ func (q *Queries) GetMessageSequenceInConversation(ctx context.Context, arg GetM
 }
 
 const insertMessage = `-- name: InsertMessage :one
-INSERT INTO messages (conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, created_at, edited_at, deleted_at
+INSERT INTO messages (conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, encryption_mode, e2ee_epoch, sender_device_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, created_at, edited_at, deleted_at, encryption_mode, e2ee_epoch, sender_device_id
 `
 
 type InsertMessageParams struct {
@@ -177,6 +177,9 @@ type InsertMessageParams struct {
 	MessageType      string      `json:"message_type"`
 	Body             string      `json:"body"`
 	ReplyToMessageID pgtype.UUID `json:"reply_to_message_id"`
+	EncryptionMode   string      `json:"encryption_mode"`
+	E2eeEpoch        pgtype.Int8 `json:"e2ee_epoch"`
+	SenderDeviceID   pgtype.UUID `json:"sender_device_id"`
 }
 
 func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (Message, error) {
@@ -187,6 +190,9 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (M
 		arg.MessageType,
 		arg.Body,
 		arg.ReplyToMessageID,
+		arg.EncryptionMode,
+		arg.E2eeEpoch,
+		arg.SenderDeviceID,
 	)
 	var i Message
 	err := row.Scan(
@@ -200,6 +206,9 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (M
 		&i.CreatedAt,
 		&i.EditedAt,
 		&i.DeletedAt,
+		&i.EncryptionMode,
+		&i.E2eeEpoch,
+		&i.SenderDeviceID,
 	)
 	return i, err
 }
@@ -242,6 +251,9 @@ SELECT
     m.message_type,
     CASE WHEN m.deleted_at IS NOT NULL THEN '' ELSE m.body END::text AS body,
     m.reply_to_message_id,
+    m.encryption_mode,
+    m.e2ee_epoch,
+    m.sender_device_id,
     m.created_at,
     m.edited_at,
     m.deleted_at
@@ -269,6 +281,9 @@ type ListMessagesBeforeRow struct {
 	MessageType       string             `json:"message_type"`
 	Body              string             `json:"body"`
 	ReplyToMessageID  pgtype.UUID        `json:"reply_to_message_id"`
+	EncryptionMode    string             `json:"encryption_mode"`
+	E2eeEpoch         pgtype.Int8        `json:"e2ee_epoch"`
+	SenderDeviceID    pgtype.UUID        `json:"sender_device_id"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	EditedAt          pgtype.Timestamptz `json:"edited_at"`
 	DeletedAt         pgtype.Timestamptz `json:"deleted_at"`
@@ -294,6 +309,9 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 			&i.MessageType,
 			&i.Body,
 			&i.ReplyToMessageID,
+			&i.EncryptionMode,
+			&i.E2eeEpoch,
+			&i.SenderDeviceID,
 			&i.CreatedAt,
 			&i.EditedAt,
 			&i.DeletedAt,
@@ -326,7 +344,7 @@ const softDeleteMessage = `-- name: SoftDeleteMessage :one
 UPDATE messages
 SET body = '', deleted_at = now()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, created_at, edited_at, deleted_at
+RETURNING id, conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, created_at, edited_at, deleted_at, encryption_mode, e2ee_epoch, sender_device_id
 `
 
 func (q *Queries) SoftDeleteMessage(ctx context.Context, id pgtype.UUID) (Message, error) {
@@ -343,6 +361,9 @@ func (q *Queries) SoftDeleteMessage(ctx context.Context, id pgtype.UUID) (Messag
 		&i.CreatedAt,
 		&i.EditedAt,
 		&i.DeletedAt,
+		&i.EncryptionMode,
+		&i.E2eeEpoch,
+		&i.SenderDeviceID,
 	)
 	return i, err
 }
@@ -351,7 +372,7 @@ const updateMessageBody = `-- name: UpdateMessageBody :one
 UPDATE messages
 SET body = $2, edited_at = now()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, created_at, edited_at, deleted_at
+RETURNING id, conversation_id, sender_id, sequence_number, message_type, body, reply_to_message_id, created_at, edited_at, deleted_at, encryption_mode, e2ee_epoch, sender_device_id
 `
 
 type UpdateMessageBodyParams struct {
@@ -373,6 +394,9 @@ func (q *Queries) UpdateMessageBody(ctx context.Context, arg UpdateMessageBodyPa
 		&i.CreatedAt,
 		&i.EditedAt,
 		&i.DeletedAt,
+		&i.EncryptionMode,
+		&i.E2eeEpoch,
+		&i.SenderDeviceID,
 	)
 	return i, err
 }

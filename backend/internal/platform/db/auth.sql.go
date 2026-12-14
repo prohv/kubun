@@ -92,6 +92,25 @@ func (q *Queries) CreateUserFromOAuth(ctx context.Context, arg CreateUserFromOAu
 	return i, err
 }
 
+const deleteExpiredSessionsBatch = `-- name: DeleteExpiredSessionsBatch :execrows
+DELETE FROM sessions
+WHERE id IN (
+    SELECT id
+    FROM sessions
+    WHERE expires_at < now() - interval '1 day'
+       OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')
+    LIMIT $1
+)
+`
+
+func (q *Queries) DeleteExpiredSessionsBatch(ctx context.Context, limit int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSessionsBatch, limit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getActiveSessionWithUser = `-- name: GetActiveSessionWithUser :one
 SELECT
     s.id AS session_id,

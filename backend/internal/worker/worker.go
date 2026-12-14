@@ -374,6 +374,9 @@ func buildMessageBatch(rows []db.ListMessagesForAIProcessingRow, maxMsgs int32, 
 	truncated := false
 
 	for _, row := range rows {
+		if row.EncryptionMode != "" && row.EncryptionMode != "server_managed" {
+			continue
+		}
 		body := messageTextForAI(row)
 		if len(out) > 0 && totalChars+len(body) > maxChars {
 			truncated = true

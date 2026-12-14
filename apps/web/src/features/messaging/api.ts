@@ -54,7 +54,13 @@ export function useMessagesInfinite(conversationId: string) {
 export function useSendMessage(conversationId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { body: string; reply_to_message_id?: string }) =>
+    mutationFn: (input: {
+      body: string
+      reply_to_message_id?: string
+      encryption_mode?: 'server_managed' | 'e2ee'
+      e2ee_epoch?: number
+      sender_device_id?: string
+    }) =>
       apiRequest<{ message: MessageItem }>(`/conversations/${conversationId}/messages`, {
         method: 'POST',
         body: JSON.stringify(input),

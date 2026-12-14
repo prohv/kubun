@@ -12,11 +12,16 @@
     "test": "vitest"
   },
   "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
     "@tanstack/react-query": "latest",
+    "lucide-react": "^1.91.0",
     "posthog-js": "^1.458.9",
     "react": "latest",
     "react-dom": "latest",
     "react-router": "latest",
+    "ts-mls": "^2.0.0",
     "zod": "latest",
     "zustand": "latest"
   },
@@ -36,6 +41,7 @@
     "tailwindcss": "latest",
     "typescript": "^6.0.0",
     "typescript-eslint": "latest",
+    "vite": "latest",
     "vitest": "latest"
   }
 }

@@ -90,7 +90,7 @@ func (s *PGStore) CreateDirectConversation(ctx context.Context, creatorID, peerI
 		AvatarUrl:      "",
 		CreatedBy:      creatorID,
 		AiEnabled:      false,
-		EncryptionMode: "server_managed",
+		EncryptionMode: "e2ee",
 	})
 	if err != nil {
 		return db.Conversation{}, err

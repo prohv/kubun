@@ -55,6 +55,12 @@ func TestHubBroadcastAndOrigin(t *testing.T) {
 		require.NoError(t, err)
 		defer func() { _ = conn.CloseNow() }()
 
+		require.Eventually(t, func() bool {
+			hub.mu.RLock()
+			defer hub.mu.RUnlock()
+			return len(hub.clients[aliceID.String()]) == 1
+		}, time.Second, 5*time.Millisecond)
+
 		// Broadcast to Bob first — Alice should not receive it.
 		hub.BroadcastToUsers([]pgtype.UUID{bobID}, map[string]string{"type": "bob.only"})
 		// Broadcast to Alice.

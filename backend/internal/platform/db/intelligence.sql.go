@@ -486,6 +486,7 @@ SELECT
     u.display_name AS sender_display_name,
     m.sequence_number,
     m.message_type,
+    m.encryption_mode,
     m.body,
     m.created_at
 FROM messages m
@@ -493,6 +494,7 @@ JOIN users u ON u.id = m.sender_id
 WHERE m.conversation_id = $1
   AND m.sequence_number > $2
   AND m.deleted_at IS NULL
+  AND m.encryption_mode = 'server_managed'
 ORDER BY m.sequence_number ASC
 LIMIT $3
 `
@@ -511,6 +513,7 @@ type ListMessagesForAIProcessingRow struct {
 	SenderDisplayName string             `json:"sender_display_name"`
 	SequenceNumber    int64              `json:"sequence_number"`
 	MessageType       string             `json:"message_type"`
+	EncryptionMode    string             `json:"encryption_mode"`
 	Body              string             `json:"body"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
@@ -532,6 +535,7 @@ func (q *Queries) ListMessagesForAIProcessing(ctx context.Context, arg ListMessa
 			&i.SenderDisplayName,
 			&i.SequenceNumber,
 			&i.MessageType,
+			&i.EncryptionMode,
 			&i.Body,
 			&i.CreatedAt,
 		); err != nil {

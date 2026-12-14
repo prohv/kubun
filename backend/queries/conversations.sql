@@ -1,5 +1,5 @@
 -- name: FindDirectConversation :one
-SELECT c.id, c.type, c.name, c.avatar_url, c.created_by, c.ai_enabled, c.encryption_mode, c.last_sequence, c.created_at, c.updated_at
+SELECT c.id, c.type, c.name, c.avatar_url, c.created_by, c.ai_enabled, c.encryption_mode, c.last_sequence, c.created_at, c.updated_at, c.e2ee_epoch
 FROM conversations c
 JOIN conversation_members m1 ON m1.conversation_id = c.id AND m1.user_id = sqlc.arg(user_a)::uuid AND m1.left_at IS NULL
 JOIN conversation_members m2 ON m2.conversation_id = c.id AND m2.user_id = sqlc.arg(user_b)::uuid AND m2.left_at IS NULL
@@ -9,7 +9,7 @@ LIMIT 1;
 -- name: CreateConversation :one
 INSERT INTO conversations (type, name, avatar_url, created_by, ai_enabled, encryption_mode)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, type, name, avatar_url, created_by, ai_enabled, encryption_mode, last_sequence, created_at, updated_at;
+RETURNING id, type, name, avatar_url, created_by, ai_enabled, encryption_mode, last_sequence, created_at, updated_at, e2ee_epoch;
 
 -- name: AddConversationMember :exec
 INSERT INTO conversation_members (conversation_id, user_id, role, consent_status)
@@ -72,7 +72,7 @@ LIMIT 50;
 UPDATE conversations
 SET name = $2, avatar_url = $3, updated_at = now()
 WHERE id = $1
-RETURNING id, type, name, avatar_url, created_by, ai_enabled, encryption_mode, last_sequence, created_at, updated_at;
+RETURNING id, type, name, avatar_url, created_by, ai_enabled, encryption_mode, last_sequence, created_at, updated_at, e2ee_epoch;
 
 -- name: GetActiveMember :one
 SELECT id, conversation_id, user_id, role, joined_at, consent_status, last_read_message_id

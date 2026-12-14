@@ -37,3 +37,13 @@ WHERE token_hash = $1
   AND expires_at > now()
   AND (max_uses IS NULL OR use_count < max_uses)
 RETURNING conversation_id;
+
+-- name: DeleteExpiredInvitationsBatch :execrows
+DELETE FROM invitations
+WHERE id IN (
+    SELECT id
+    FROM invitations
+    WHERE expires_at < now() - interval '7 days'
+       OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')
+    LIMIT $1
+);

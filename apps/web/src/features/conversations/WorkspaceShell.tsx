@@ -1,5 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { ArrowLeft, CheckCheck, Info, Lock, MessageSquare, Sparkles } from 'lucide-react'
+import { Avatar } from '../../components/Avatar'
+import { useTheme } from '../../lib/useTheme'
 import type { AuthUser } from '../auth/types'
+import { ensureDeviceRegistered } from '../e2ee/api'
+import { KeyBackupModal } from '../e2ee/KeyBackupModal'
 import { ContextualIntelligencePanel } from '../intelligence/ContextualIntelligencePanel'
 import { GlobalIntelligenceView } from '../intelligence/GlobalIntelligenceView'
 import { useMarkAsRead } from '../messaging/api'
@@ -10,6 +15,7 @@ import { ConversationSidebar } from './ConversationSidebar'
 import { GroupInfoPanel } from './GroupInfoPanel'
 import { JoinInviteModal } from './JoinInviteModal'
 import { NewGroupModal } from './NewGroupModal'
+import { ProfileRail } from './ProfileRail'
 
 function readInitialInviteToken(): string {
   const params = new URLSearchParams(window.location.search)
@@ -22,11 +28,19 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
   const [showGroupInfo, setShowGroupInfo] = useState(false)
   const [showIntelPanel, setShowIntelPanel] = useState(false)
   const [showNewGroup, setShowNewGroup] = useState(false)
+  const [showKeyBackup, setShowKeyBackup] = useState(false)
   const [inviteToken, setInviteToken] = useState<string | null>(() => {
     const token = readInitialInviteToken()
     return token ? token : null
   })
 
+  useEffect(() => {
+    void ensureDeviceRegistered(user.id).catch(() => {
+      // Device registration retries lazily when sending/receiving E2EE messages.
+    })
+  }, [user.id])
+
+  const { theme, toggleTheme } = useTheme()
   useRealtimeSync(user.id)
   const conversations = useConversations()
   const markRead = useMarkAsRead(selectedId ?? '')
@@ -35,9 +49,7 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
   const activeTitle = active
     ? active.type === 'group'
       ? active.name
-      : active.peer_username
-        ? `@${active.peer_username}`
-        : 'Direct Message'
+      : active.peer_display_name || (active.peer_username ? `@${active.peer_username}` : 'Direct Message')
     : null
 
   function handleSelect(id: string) {
@@ -54,28 +66,29 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
   }
 
   return (
-    <div className="flex h-screen w-full flex-col md:flex-row bg-slate-950 text-slate-100">
-      <div
-        className={`${
-          selectedId || showGlobalIntel ? 'hidden md:flex' : 'flex'
-        } h-full w-full md:w-72 lg:w-80 shrink-0`}
-      >
-        <ConversationSidebar
-          user={user}
-          selectedId={selectedId}
-          showGlobalIntel={showGlobalIntel && !selectedId}
-          onSelect={handleSelect}
-          onOpenGlobalIntel={handleOpenGlobalIntel}
-          onOpenNewGroup={() => setShowNewGroup(true)}
-          onOpenJoinInvite={() => setInviteToken('')}
-        />
-      </div>
+    <div className="flex h-screen w-full overflow-hidden bg-white dark:bg-[#131524] text-slate-900 dark:text-slate-100">
+      {/* Left Midnight Profile & Navigation Rail */}
+      <ProfileRail
+        user={user}
+        theme={theme}
+        showGlobalIntel={showGlobalIntel && !selectedId}
+        onToggleTheme={toggleTheme}
+        onOpenGlobalIntel={handleOpenGlobalIntel}
+        onOpenNewGroup={() => setShowNewGroup(true)}
+        onOpenJoinInvite={() => setInviteToken('')}
+        onOpenKeyBackup={() => setShowKeyBackup(true)}
+      />
 
-      <main className={`${selectedId || showGlobalIntel ? 'flex' : 'hidden md:flex'} flex-1 min-w-0 flex-col`}>
+      {/* Center Stage: Active Chat (Messages / Contextual Intelligence / Group Info) OR Global Intelligence */}
+      <main
+        className={`${
+          selectedId || showGlobalIntel ? 'flex' : 'hidden md:flex'
+        } flex-1 min-w-0 flex-col bg-white dark:bg-[#131524]`}
+      >
         {active ? (
           <>
-            <header className="flex items-center justify-between gap-2 border-b border-slate-800 p-3">
-              <div className="flex items-center gap-2 min-w-0">
+            <header className="flex h-[68px] shrink-0 items-center justify-between gap-3 border-b border-slate-100 dark:border-white/[0.07] px-4 md:px-6">
+              <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -83,39 +96,74 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
                     setShowGroupInfo(false)
                     setShowIntelPanel(false)
                   }}
-                  className="md:hidden rounded border border-slate-700 px-2 py-1 text-xs"
+                  aria-label="Back"
+                  className="md:hidden inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300"
                 >
-                  Back
+                  <ArrowLeft className="h-4 w-4" />
                 </button>
+                <Avatar
+                  name={activeTitle || 'Chat'}
+                  src={active.type === 'direct' ? active.peer_avatar_url : active.avatar_url}
+                  size="md"
+                  online={active.ai_enabled}
+                />
                 <div className="min-w-0">
-                  <h2 className="truncate text-sm font-semibold">{activeTitle}</h2>
-                  <p className="text-xs text-slate-400">
-                    {active.type} · {active.ai_enabled ? 'AI Enabled' : 'AI Disabled'}
-                    {active.category_name ? ` · ${active.category_name}` : ''}
+                  <h2 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white">
+                    {activeTitle}
+                  </h2>
+                  <p className="flex items-center gap-1.5 truncate text-[11.5px] font-medium text-slate-400">
+                    <span>{active.type === 'group' ? 'Group' : 'Direct'} ·</span>
+                    {active.encryption_mode === 'e2ee' ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                        <Lock className="h-3 w-3" />
+                        <span>E2EE Protected</span>
+                      </span>
+                    ) : (
+                      <span>{active.ai_enabled ? 'AI Enabled' : 'AI Disabled'}</span>
+                    )}
+                    {active.category_name ? <span>· {active.category_name}</span> : null}
                   </p>
                 </div>
               </div>
+
               <div className="flex shrink-0 items-center gap-2">
                 {active.unread_count > 0 && (
                   <button
                     type="button"
                     onClick={() => markRead.mutate(undefined)}
                     disabled={markRead.isPending}
-                    className="rounded border border-slate-700 px-2.5 py-1 text-xs"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 dark:bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-[#7C3AED] dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-500/25 transition cursor-pointer"
                   >
-                    Mark as Read ({active.unread_count})
+                    <CheckCheck className="h-3.5 w-3.5" />
+                    <span>Mark as Read ({active.unread_count})</span>
                   </button>
                 )}
+
                 <button
                   type="button"
                   onClick={() => {
                     setShowIntelPanel((v) => !v)
                     setShowGroupInfo(false)
                   }}
-                  className="rounded border border-slate-700 px-2.5 py-1 text-xs"
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    showIntelPanel
+                      ? 'bg-[#7C3AED] text-white shadow-sm shadow-violet-500/25'
+                      : 'bg-[#F4F5F9] dark:bg-[#1C1F33] text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
+                  }`}
                 >
-                  {showIntelPanel ? 'Hide AI' : 'Intelligence'}
+                  {showIntelPanel ? (
+                    <>
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      <span>Back to Chat</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Intelligence</span>
+                    </>
+                  )}
                 </button>
+
                 {active.type === 'group' && (
                   <button
                     type="button"
@@ -123,23 +171,28 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
                       setShowGroupInfo((v) => !v)
                       setShowIntelPanel(false)
                     }}
-                    className="rounded border border-slate-700 px-2.5 py-1 text-xs"
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      showGroupInfo
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                        : 'bg-[#F4F5F9] dark:bg-[#1C1F33] text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/10'
+                    }`}
                   >
-                    {showGroupInfo ? 'Hide Info' : 'Group Info'}
+                    <Info className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">
+                      {showGroupInfo ? 'Back to Chat' : 'Group Info'}
+                    </span>
                   </button>
                 )}
               </div>
             </header>
 
-            <div className="flex flex-1 min-h-0 flex-col md:flex-row">
-              <MessageTimeline conversationId={active.id} currentUserId={user.id} />
-              {showIntelPanel && (
+            <div className="flex flex-1 min-h-0 flex-col">
+              {showIntelPanel ? (
                 <ContextualIntelligencePanel
                   conversation={active}
                   onClose={() => setShowIntelPanel(false)}
                 />
-              )}
-              {active.type === 'group' && showGroupInfo && (
+              ) : active.type === 'group' && showGroupInfo ? (
                 <GroupInfoPanel
                   conversation={active}
                   currentUserId={user.id}
@@ -149,19 +202,29 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
                     setSelectedId(null)
                   }}
                 />
+              ) : (
+                <MessageTimeline
+                  conversationId={active.id}
+                  currentUserId={user.id}
+                  encryptionMode={active.encryption_mode}
+                />
               )}
             </div>
           </>
         ) : showGlobalIntel ? (
           <div className="flex flex-1 min-h-0 flex-col">
-            <div className="md:hidden flex items-center border-b border-slate-800 p-2">
+            <div className="md:hidden flex items-center justify-between border-b border-slate-100 dark:border-white/[0.07] px-4 py-2.5">
               <button
                 type="button"
                 onClick={() => setShowGlobalIntel(false)}
-                className="rounded border border-slate-700 px-2 py-1 text-xs"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F5F9] dark:bg-[#1C1F33] px-3 py-1.5 text-xs font-semibold"
               >
-                Chats
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Chats</span>
               </button>
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Global Intelligence
+              </span>
             </div>
             <GlobalIntelligenceView onSelectConversation={handleSelect} />
           </div>
@@ -171,6 +234,25 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
           </div>
         )}
       </main>
+
+      {/* Right Column: Persistent Chats & Groups List */}
+      <div
+        className={`${
+          selectedId || showGlobalIntel ? 'hidden md:flex' : 'flex'
+        } h-full w-full md:w-80 lg:w-[340px] shrink-0 border-l border-slate-100 dark:border-white/[0.07]`}
+      >
+        <ConversationSidebar
+          user={user}
+          selectedId={selectedId}
+          showGlobalIntel={showGlobalIntel && !selectedId}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onSelect={handleSelect}
+          onOpenGlobalIntel={handleOpenGlobalIntel}
+          onOpenNewGroup={() => setShowNewGroup(true)}
+          onOpenJoinInvite={() => setInviteToken('')}
+        />
+      </div>
 
       {showNewGroup && (
         <NewGroupModal
@@ -189,6 +271,9 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
             handleSelect(id)
           }}
         />
+      )}
+      {showKeyBackup && (
+        <KeyBackupModal userId={user.id} onClose={() => setShowKeyBackup(false)} />
       )}
     </div>
   )
