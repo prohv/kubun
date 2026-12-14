@@ -105,6 +105,10 @@ func TestPostgresConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, pendingJobs)
 
+	// Make the coalesced outbox job immediately claimable for the SKIP LOCKED test.
+	_, err = pool.Exec(ctx, `UPDATE processing_jobs SET available_at = now() - interval '1 second' WHERE conversation_id = $1 AND status = 'pending'`, group.ID)
+	require.NoError(t, err)
+
 	// 2. Concurrent SKIP LOCKED job claim -> only 1 worker claims the single pending job.
 	wStore := worker.NewPGStore(pool)
 	var claimed atomic.Int32
