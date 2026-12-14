@@ -63,3 +63,4 @@
 - `backend/cmd/api/main_test.go`: `TestHealthEndpoints(t *testing.T)`
 - `backend/cmd/worker/main.go`: `main()` background worker skeleton with graceful shutdown
 - `backend/test/security/security_test.go`: Postgres-backed IDOR/BOLA, CSRF, WS origin/auth, E2EE isolation, and cross-chat FK security tests
+- `backend/test/integration/concurrency_test.go`: `-race` Postgres concurrency tests (sequence allocation, `SKIP LOCKED`, advisory quota, MLS epoch CAS)
