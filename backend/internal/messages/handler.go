@@ -16,7 +16,10 @@ import (
 	"go.uber.org/zap"
 )
 
-const maxMessageRunes = 4000
+const (
+	maxMessageRunes    = 4000
+	maxCiphertextRunes = 16384
+)
 
 // Broadcaster delivers real-time events to active conversation members.
 type Broadcaster interface {
@@ -46,6 +49,9 @@ type messageResponse struct {
 	MessageType      string  `json:"message_type"`
 	Body             string  `json:"body"`
 	ReplyToMessageID *string `json:"reply_to_message_id,omitempty"`
+	EncryptionMode   string  `json:"encryption_mode"`
+	E2EEEpoch        *int64  `json:"e2ee_epoch,omitempty"`
+	SenderDeviceID   *string `json:"sender_device_id,omitempty"`
 	CreatedAt        string  `json:"created_at"`
 	EditedAt         *string `json:"edited_at,omitempty"`
 	DeletedAt        *string `json:"deleted_at,omitempty"`
@@ -111,6 +117,9 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 type sendMessageRequest struct {
 	Body             string `json:"body" validate:"required"`
 	ReplyToMessageID string `json:"reply_to_message_id"`
+	EncryptionMode   string `json:"encryption_mode"`
+	E2EEEpoch        *int64 `json:"e2ee_epoch"`
+	SenderDeviceID   string `json:"sender_device_id"`
 }
 
 // Send persists a new message atomically and broadcasts it to active members.
@@ -133,9 +142,22 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	encMode := strings.TrimSpace(req.EncryptionMode)
+	if encMode == "" {
+		encMode = "server_managed"
+	}
+	if encMode != "server_managed" && encMode != "e2ee" {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid encryption_mode")
+		return
+	}
+
 	body := strings.TrimSpace(req.Body)
-	if body == "" || utf8.RuneCountInString(body) > maxMessageRunes {
-		httpx.WriteError(w, http.StatusBadRequest, "message body must be 1-4000 characters")
+	maxRunes := maxMessageRunes
+	if encMode == "e2ee" {
+		maxRunes = maxCiphertextRunes
+	}
+	if body == "" || utf8.RuneCountInString(body) > maxRunes {
+		httpx.WriteError(w, http.StatusBadRequest, "message body length out of bounds")
 		return
 	}
 
@@ -148,13 +170,38 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	msg, memberIDs, err := h.store.SendMessage(r.Context(), convID, u.UserID, body, replyTo)
+	var senderDevID pgtype.UUID
+	var epoch pgtype.Int8
+	if encMode == "e2ee" {
+		if req.E2EEEpoch == nil || *req.E2EEEpoch < 1 {
+			httpx.WriteError(w, http.StatusBadRequest, "valid e2ee_epoch is required for e2ee messages")
+			return
+		}
+		epoch = pgtype.Int8{Int64: *req.E2EEEpoch, Valid: true}
+		senderDevID, err = parseUUID(req.SenderDeviceID)
+		if err != nil {
+			httpx.WriteError(w, http.StatusBadRequest, "valid sender_device_id is required for e2ee messages")
+			return
+		}
+	}
+
+	msg, memberIDs, err := h.store.SendMessage(r.Context(), convID, u.UserID, SendParams{
+		Body:           body,
+		ReplyTo:        replyTo,
+		EncryptionMode: encMode,
+		E2EEEpoch:      epoch,
+		SenderDeviceID: senderDevID,
+	})
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrNotFound):
 			httpx.WriteError(w, http.StatusNotFound, "conversation not found")
 		case errors.Is(err, ErrInvalidReplyTo):
 			httpx.WriteError(w, http.StatusBadRequest, "reply_to_message_id not found in this conversation")
+		case errors.Is(err, ErrE2EERequired), errors.Is(err, ErrE2EEConflict):
+			httpx.WriteError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, ErrInvalidDevice):
+			httpx.WriteError(w, http.StatusForbidden, err.Error())
 		default:
 			h.log.Error("failed to send message", zap.Error(err))
 			httpx.WriteError(w, http.StatusInternalServerError, "failed to send message")
@@ -363,6 +410,9 @@ func messageRowToResponse(row db.ListMessagesBeforeRow) messageResponse {
 		MessageType:      row.MessageType,
 		Body:             row.Body,
 		ReplyToMessageID: uuidPtr(row.ReplyToMessageID),
+		EncryptionMode:   row.EncryptionMode,
+		E2EEEpoch:        int8Ptr(row.E2eeEpoch),
+		SenderDeviceID:   uuidPtr(row.SenderDeviceID),
 		CreatedAt:        row.CreatedAt.Time.UTC().Format(time.RFC3339),
 		EditedAt:         tsPtr(row.EditedAt),
 		DeletedAt:        tsPtr(row.DeletedAt),
@@ -381,6 +431,9 @@ func dbMessageToResponse(m db.Message, sender auth.SessionUser) messageResponse 
 		MessageType:      m.MessageType,
 		Body:             m.Body,
 		ReplyToMessageID: uuidPtr(m.ReplyToMessageID),
+		EncryptionMode:   m.EncryptionMode,
+		E2EEEpoch:        int8Ptr(m.E2eeEpoch),
+		SenderDeviceID:   uuidPtr(m.SenderDeviceID),
 		CreatedAt:        m.CreatedAt.Time.UTC().Format(time.RFC3339),
 		EditedAt:         tsPtr(m.EditedAt),
 		DeletedAt:        tsPtr(m.DeletedAt),
@@ -393,6 +446,14 @@ func uuidPtr(u pgtype.UUID) *string {
 	}
 	s := u.String()
 	return &s
+}
+
+func int8Ptr(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	x := v.Int64
+	return &x
 }
 
 func tsPtr(t pgtype.Timestamptz) *string {

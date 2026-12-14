@@ -50,9 +50,6 @@ func (s *PGStore) UpdateAIEnabled(ctx context.Context, convID, userID pgtype.UUI
 	if err != nil {
 		return db.UpdateConversationAIEnabledRow{}, nil, err
 	}
-	if settings.EncryptionMode == "e2ee" {
-		return db.UpdateConversationAIEnabledRow{}, nil, ErrE2EEConflict
-	}
 	if settings.Type == "group" && settings.ViewerRole != "owner" && settings.ViewerRole != "admin" {
 		return db.UpdateConversationAIEnabledRow{}, nil, ErrForbidden
 	}
@@ -104,11 +101,11 @@ func (s *PGStore) RecordConsent(ctx context.Context, convID, userID pgtype.UUID,
 		return db.GetConversationAISettingsRow{}, nil, err
 	}
 
-	// Fail-closed: if either participant revokes consent in a DM, disable AI on the conversation.
+	// Fail-closed: if either participant revokes consent in a DM, disable AI and restore E2EE.
 	if status == "revoked" {
 		if _, err := tx.Exec(ctx, `
 			UPDATE conversations
-			SET ai_enabled = FALSE, updated_at = now()
+			SET ai_enabled = FALSE, encryption_mode = 'e2ee', updated_at = now()
 			WHERE id = $1 AND type = 'direct' AND ai_enabled = TRUE
 		`, convID); err != nil {
 			return db.GetConversationAISettingsRow{}, nil, err

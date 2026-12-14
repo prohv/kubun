@@ -185,13 +185,13 @@ const updateConversationAIEnabled = `-- name: UpdateConversationAIEnabled :one
 UPDATE conversations c
 SET
     ai_enabled = $3,
+    encryption_mode = CASE WHEN $3 THEN 'server_managed' ELSE 'e2ee' END,
     updated_at = now()
 FROM conversation_members cm
 WHERE c.id = $1
   AND cm.conversation_id = c.id
   AND cm.user_id = $2
   AND cm.left_at IS NULL
-  AND c.encryption_mode <> 'e2ee'
   AND (c.type = 'direct' OR cm.role IN ('owner', 'admin'))
 RETURNING c.id, c.type, c.ai_enabled, c.encryption_mode, c.updated_at
 `

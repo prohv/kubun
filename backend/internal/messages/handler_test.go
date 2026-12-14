@@ -38,7 +38,7 @@ type mockMsgStore struct {
 func (m mockMsgStore) ListMessages(context.Context, pgtype.UUID, pgtype.UUID, int64) ([]db.ListMessagesBeforeRow, error) {
 	return m.listRows, m.listErr
 }
-func (m mockMsgStore) SendMessage(context.Context, pgtype.UUID, pgtype.UUID, string, pgtype.UUID) (db.Message, []pgtype.UUID, error) {
+func (m mockMsgStore) SendMessage(context.Context, pgtype.UUID, pgtype.UUID, SendParams) (db.Message, []pgtype.UUID, error) {
 	return m.sentMsg, m.sentUsers, m.sendErr
 }
 func (m mockMsgStore) EditMessage(context.Context, pgtype.UUID, pgtype.UUID, string) (db.Message, []pgtype.UUID, error) {
@@ -112,6 +112,22 @@ func TestMessageHandlers(t *testing.T) {
 		r.ServeHTTP(rec, withUser(httptest.NewRequest(http.MethodPost, "/conversations/"+convID.String()+"/messages", bytes.NewBufferString(`{"body":"hello"}`)), aliceID))
 		require.Equal(t, http.StatusCreated, rec.Code)
 		require.Equal(t, 1, bc.calls)
+	})
+
+	t.Run("rejects e2ee message without device or epoch, and returns 409 when mode conflicts", func(t *testing.T) {
+		h := NewHandler(mockMsgStore{sendErr: ErrE2EERequired}, nil, zap.NewNop())
+		r := chi.NewRouter()
+		r.Post("/conversations/{id}/messages", h.Send)
+
+		// Missing epoch/device for e2ee payload -> 400
+		rec1 := httptest.NewRecorder()
+		r.ServeHTTP(rec1, withUser(httptest.NewRequest(http.MethodPost, "/conversations/"+convID.String()+"/messages", bytes.NewBufferString(`{"body":"cipher","encryption_mode":"e2ee"}`)), aliceID))
+		require.Equal(t, http.StatusBadRequest, rec1.Code)
+
+		// Plaintext sent to E2EE conversation -> 409 Conflict
+		rec2 := httptest.NewRecorder()
+		r.ServeHTTP(rec2, withUser(httptest.NewRequest(http.MethodPost, "/conversations/"+convID.String()+"/messages", bytes.NewBufferString(`{"body":"plaintext"}`)), aliceID))
+		require.Equal(t, http.StatusConflict, rec2.Code)
 	})
 
 	t.Run("non-sender gets 403 on edit and delete", func(t *testing.T) {

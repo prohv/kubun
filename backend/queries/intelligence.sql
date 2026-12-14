@@ -98,6 +98,7 @@ SELECT
     u.display_name AS sender_display_name,
     m.sequence_number,
     m.message_type,
+    m.encryption_mode,
     m.body,
     m.created_at
 FROM messages m
