@@ -19,6 +19,7 @@ import (
 	"github.com/kubun/kubun/backend/internal/categories"
 	"github.com/kubun/kubun/backend/internal/consent"
 	"github.com/kubun/kubun/backend/internal/conversations"
+	"github.com/kubun/kubun/backend/internal/e2ee"
 	"github.com/kubun/kubun/backend/internal/intelligence"
 	"github.com/kubun/kubun/backend/internal/invitations"
 	"github.com/kubun/kubun/backend/internal/messages"
@@ -107,6 +108,7 @@ func main() {
 	categoriesHandler := categories.NewHandler(queries, log)
 	consentHandler := consent.NewHandler(consent.NewPGStore(pool), wsHub, log)
 	intelligenceHandler := intelligence.NewHandler(intelligence.NewPGStore(pool), aiWorker, log)
+	e2eeHandler := e2ee.NewHandler(e2ee.NewPGStore(pool), wsHub, log)
 
 	deps := routerDeps{
 		log:                  log,
@@ -123,6 +125,7 @@ func main() {
 		categoriesHandler:    categoriesHandler,
 		consentHandler:       consentHandler,
 		intelligenceHandler:  intelligenceHandler,
+		e2eeHandler:          e2eeHandler,
 		wsHub:                wsHub,
 	}
 
@@ -171,6 +174,7 @@ type routerDeps struct {
 	categoriesHandler    *categories.Handler
 	consentHandler       *consent.Handler
 	intelligenceHandler  *intelligence.Handler
+	e2eeHandler          *e2ee.Handler
 	wsHub                *ws.Hub
 }
 
@@ -264,6 +268,18 @@ func newRouter(deps routerDeps) http.Handler {
 				cr.With(writeLimit).Patch("/{id}/members/{userId}", deps.conversationsHandler.UpdateMemberRole)
 				cr.Delete("/{id}/members/{userId}", deps.conversationsHandler.RemoveMember)
 
+				if deps.e2eeHandler != nil {
+					api.Route("/e2ee", func(er chi.Router) {
+						er.Use(auth.RequireAuth(deps.sessionStore))
+						er.Use(auth.RequireOnboarded)
+						er.Get("/devices", deps.e2eeHandler.ListDevices)
+						er.With(writeLimit).Post("/devices", deps.e2eeHandler.RegisterDevice)
+						er.Delete("/devices/{id}", deps.e2eeHandler.RevokeDevice)
+						er.With(writeLimit).Post("/devices/{id}/key-packages", deps.e2eeHandler.UploadKeyPackages)
+						er.With(lookupLimit).Get("/users/{id}/key-packages", deps.e2eeHandler.ClaimKeyPackages)
+					})
+				}
+
 				if deps.invitationsHandler != nil {
 					cr.Get("/{id}/invitations", deps.invitationsHandler.List)
 					cr.With(writeLimit).Post("/{id}/invitations", deps.invitationsHandler.Create)
@@ -290,6 +306,11 @@ func newRouter(deps routerDeps) http.Handler {
 				if deps.intelligenceHandler != nil {
 					cr.Get("/{id}/intelligence", deps.intelligenceHandler.GetConversation)
 					cr.Post("/{id}/intelligence/refresh", deps.intelligenceHandler.Refresh)
+				}
+
+				if deps.e2eeHandler != nil {
+					cr.Get("/{id}/e2ee/state", deps.e2eeHandler.GetState)
+					cr.With(writeLimit).Post("/{id}/e2ee/commits", deps.e2eeHandler.SubmitCommit)
 				}
 			})
 		}
@@ -320,6 +341,18 @@ func newRouter(deps routerDeps) http.Handler {
 				mr.Use(auth.RequireOnboarded)
 				mr.Patch("/{id}", deps.messagesHandler.Edit)
 				mr.Delete("/{id}", deps.messagesHandler.Delete)
+			})
+		}
+
+		if deps.e2eeHandler != nil {
+			api.Route("/e2ee", func(er chi.Router) {
+				er.Use(auth.RequireAuth(deps.sessionStore))
+				er.Use(auth.RequireOnboarded)
+				er.Get("/devices", deps.e2eeHandler.ListDevices)
+				er.With(writeLimit).Post("/devices", deps.e2eeHandler.RegisterDevice)
+				er.Delete("/devices/{id}", deps.e2eeHandler.RevokeDevice)
+				er.With(writeLimit).Post("/devices/{id}/key-packages", deps.e2eeHandler.UploadKeyPackages)
+				er.With(lookupLimit).Get("/users/{id}/key-packages", deps.e2eeHandler.ClaimKeyPackages)
 			})
 		}
 

@@ -51,6 +51,7 @@
 - `backend/internal/messages/store.go`, `handler.go`: atomic message send, cursor history, edit/delete, monotonic read cursor, and O(1) unread
 - `backend/internal/categories/handler.go`: custom category CRUD and membership-scoped conversation category assignment
 - `backend/internal/consent/store.go`, `handler.go`: conversation AI settings RBAC, transactional consent audit, and live WS updates
+- `backend/internal/e2ee/store.go`, `handler.go`, `handler_test.go`: zero-knowledge E2EE device registration, KeyPackage claiming, and CAS MLS commit APIs
 - `backend/internal/ai/types.go`, `validate.go`, `redact.go`, `gemini.go`: `AIProvider` contract, untrusted JSON sanitizer, RE2 + Luhn PII/secret redactor, and `google.golang.org/genai` Gemini provider
 - `backend/internal/worker/store.go`, `worker.go`: event-driven AI worker (`FOR UPDATE SKIP LOCKED`, debounce timers, consent gate, retries/backoff, self-enqueue batching)
 - `backend/internal/intelligence/store.go`, `handler.go`: Global & Contextual intelligence reads, 24h usage, and `pg_advisory_xact_lock` manual refresh quota APIs
