@@ -66,6 +66,9 @@ export function useRealtimeSync(userId: string | undefined): void {
             })
             void qc.invalidateQueries({ queryKey: ['ai-settings', parsed.payload.conversation_id] })
             void qc.invalidateQueries({ queryKey: ['intelligence', 'global'] })
+          } else if (parsed.type === 'e2ee.commit') {
+            void qc.invalidateQueries({ queryKey: ['e2ee', 'state', parsed.payload.conversation_id] })
+            void qc.invalidateQueries({ queryKey: messagesQueryKey(parsed.payload.conversation_id) })
           }
         } catch {
           // Ignore malformed frames.

@@ -1,7 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { Check, Paperclip, Pencil, Reply, Send, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Check, Lock, Paperclip, Pencil, Reply, Send, Trash2, X } from 'lucide-react'
 import { Avatar } from '../../components/Avatar'
 import { ApiError } from '../../lib/api'
+import { useConversationMembers } from '../conversations/api'
+import { decryptMessageBody, encryptOutgoingMessage } from '../e2ee/api'
 import {
   useDeleteMessage,
   useEditMessage,
@@ -13,6 +15,7 @@ import type { MessageItem } from './types'
 interface Props {
   conversationId: string
   currentUserId: string
+  encryptionMode?: string
 }
 
 function formatTime(iso: string): string {
@@ -21,13 +24,20 @@ function formatTime(iso: string): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-export function MessageTimeline({ conversationId, currentUserId }: Props) {
+export function MessageTimeline({
+  conversationId,
+  currentUserId,
+  encryptionMode = 'server_managed',
+}: Props) {
   const [draft, setDraft] = useState('')
   const [replyTo, setReplyTo] = useState<MessageItem | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState('')
+  const [encryptError, setEncryptError] = useState<string | null>(null)
+  const [decryptedMap, setDecryptedMap] = useState<Record<string, string | null>>({})
 
   const query = useMessagesInfinite(conversationId)
+  const membersQuery = useConversationMembers(encryptionMode === 'e2ee' ? conversationId : null)
   const send = useSendMessage(conversationId)
   const editMsg = useEditMessage(conversationId)
   const deleteMsg = useDeleteMessage(conversationId)
@@ -42,19 +52,62 @@ export function MessageTimeline({ conversationId, currentUserId }: Props) {
     return Array.from(byId.values()).sort((a, b) => a.sequence_number - b.sequence_number)
   }, [query.data])
 
-  function handleSend(e: FormEvent) {
+  useEffect(() => {
+    let cancelled = false
+    const encrypted = orderedMessages.filter(
+      (m) => m.encryption_mode === 'e2ee' && !m.deleted_at && decryptedMap[m.id] === undefined
+    )
+    if (encrypted.length === 0) return
+
+    async function run() {
+      const updates: Record<string, string | null> = {}
+      for (const m of encrypted) {
+        updates[m.id] = await decryptMessageBody(m.id, m.conversation_id, m.body, currentUserId)
+      }
+      if (!cancelled) {
+        setDecryptedMap((prev) => ({ ...prev, ...updates }))
+      }
+    }
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [orderedMessages, currentUserId, decryptedMap])
+
+  async function handleSend(e: FormEvent) {
     e.preventDefault()
     const body = draft.trim()
     if (!body) return
-    send.mutate(
-      { body, reply_to_message_id: replyTo?.id },
-      {
-        onSuccess: () => {
-          setDraft('')
-          setReplyTo(null)
-        },
-      },
-    )
+    setEncryptError(null)
+
+    try {
+      if (encryptionMode === 'e2ee') {
+        const peerIds = (membersQuery.data?.members ?? []).map((m) => m.user_id)
+        const payload = await encryptOutgoingMessage(conversationId, currentUserId, body, peerIds)
+        send.mutate(
+          { ...payload, reply_to_message_id: replyTo?.id },
+          {
+            onSuccess: () => {
+              setDraft('')
+              setReplyTo(null)
+            },
+          }
+        )
+        return
+      }
+
+      send.mutate(
+        { body, reply_to_message_id: replyTo?.id },
+        {
+          onSuccess: () => {
+            setDraft('')
+            setReplyTo(null)
+          },
+        }
+      )
+    } catch (err) {
+      setEncryptError(err instanceof Error ? err.message : 'Failed to encrypt message')
+    }
   }
 
   function handleSaveEdit(messageId: string) {
@@ -100,6 +153,8 @@ export function MessageTimeline({ conversationId, currentUserId }: Props) {
         {orderedMessages.map((m) => {
           const isMine = m.sender_id === currentUserId
           const isDeleted = Boolean(m.deleted_at)
+          const isE2EE = m.encryption_mode === 'e2ee'
+          const decryptedText = isE2EE && !isDeleted ? decryptedMap[m.id] : m.body
           const senderName = m.sender_display_name || (m.sender_username ? `@${m.sender_username}` : 'User')
 
           return (
@@ -152,7 +207,15 @@ export function MessageTimeline({ conversationId, currentUserId }: Props) {
                     }`}
                   >
                     <p className="whitespace-pre-wrap break-words">
-                      {isDeleted ? '[deleted]' : m.body}
+                      {isDeleted
+                        ? '[deleted]'
+                        : isE2EE
+                          ? decryptedText === undefined
+                            ? 'Decrypting...'
+                            : decryptedText === null
+                              ? '[Encrypted — key unavailable on this device]'
+                              : decryptedText
+                          : m.body}
                     </p>
                   </div>
                 )}
@@ -177,6 +240,11 @@ export function MessageTimeline({ conversationId, currentUserId }: Props) {
                   </span>
                 </div>
                 <span>{formatTime(m.created_at) || `#${m.sequence_number}`}</span>
+                {isE2EE && !isDeleted && (
+                  <span title="End-to-end encrypted" className="inline-flex items-center text-emerald-600 dark:text-emerald-400">
+                    <Lock className="h-3 w-3" />
+                  </span>
+                )}
                 {m.edited_at && <span>(edited)</span>}
 
                 {!isDeleted && editingId !== m.id && (
@@ -231,7 +299,7 @@ export function MessageTimeline({ conversationId, currentUserId }: Props) {
 
       {/* Bottom Floating Pill Composer */}
       <form
-        onSubmit={handleSend}
+        onSubmit={(e) => void handleSend(e)}
         className="ph-no-capture border-t border-slate-100 dark:border-white/[0.07] px-4 md:px-7 py-3.5 space-y-2 bg-white dark:bg-[#131524]"
       >
         {replyTo && (
@@ -249,9 +317,9 @@ export function MessageTimeline({ conversationId, currentUserId }: Props) {
             </button>
           </div>
         )}
-        {send.error && (
+        {(send.error || encryptError) && (
           <p className="text-xs text-rose-500">
-            {send.error instanceof ApiError ? send.error.message : 'Failed to send message'}
+            {encryptError || (send.error instanceof ApiError ? send.error.message : 'Failed to send message')}
           </p>
         )}
         <div className="flex items-center gap-2.5">

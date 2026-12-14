@@ -1,5 +1,6 @@
 import {
   AtSign,
+  KeyRound,
   Link2,
   LogOut,
   Mail,
@@ -23,6 +24,7 @@ interface ProfileRailProps {
   onOpenGlobalIntel: () => void
   onOpenNewGroup: () => void
   onOpenJoinInvite: () => void
+  onOpenKeyBackup: () => void
 }
 
 export function ProfileRail({
@@ -33,6 +35,7 @@ export function ProfileRail({
   onOpenGlobalIntel,
   onOpenNewGroup,
   onOpenJoinInvite,
+  onOpenKeyBackup,
 }: ProfileRailProps) {
   const logout = useLogout()
   const usage = useAIUsage()
@@ -125,6 +128,15 @@ export function ProfileRail({
           >
             <Link2 className="h-4 w-4 shrink-0" />
             <span>Join Invite</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenKeyBackup}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-slate-300 hover:bg-white/[0.06] hover:text-white transition"
+          >
+            <KeyRound className="h-4 w-4 shrink-0" />
+            <span>E2EE Key Backup</span>
           </button>
 
           <div className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-medium text-slate-300">

@@ -9,6 +9,9 @@ export interface MessageItem {
   message_type: string
   body: string
   reply_to_message_id?: string
+  encryption_mode?: string
+  e2ee_epoch?: number
+  sender_device_id?: string
   created_at: string
   edited_at?: string
   deleted_at?: string
@@ -25,6 +28,10 @@ export type WSEvent =
       payload: MessageItem
     }
   | {
-      type: 'conversation.intelligence_updated' | 'conversation.ai_updated' | 'conversation.consent_updated'
+      type:
+        | 'conversation.intelligence_updated'
+        | 'conversation.ai_updated'
+        | 'conversation.consent_updated'
+        | 'e2ee.commit'
       payload: { conversation_id: string }
     }

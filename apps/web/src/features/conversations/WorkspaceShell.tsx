@@ -1,8 +1,10 @@
-import { useState } from 'react'
-import { ArrowLeft, CheckCheck, Info, MessageSquare, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowLeft, CheckCheck, Info, Lock, MessageSquare, Sparkles } from 'lucide-react'
 import { Avatar } from '../../components/Avatar'
 import { useTheme } from '../../lib/useTheme'
 import type { AuthUser } from '../auth/types'
+import { ensureDeviceRegistered } from '../e2ee/api'
+import { KeyBackupModal } from '../e2ee/KeyBackupModal'
 import { ContextualIntelligencePanel } from '../intelligence/ContextualIntelligencePanel'
 import { GlobalIntelligenceView } from '../intelligence/GlobalIntelligenceView'
 import { useMarkAsRead } from '../messaging/api'
@@ -26,10 +28,17 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
   const [showGroupInfo, setShowGroupInfo] = useState(false)
   const [showIntelPanel, setShowIntelPanel] = useState(false)
   const [showNewGroup, setShowNewGroup] = useState(false)
+  const [showKeyBackup, setShowKeyBackup] = useState(false)
   const [inviteToken, setInviteToken] = useState<string | null>(() => {
     const token = readInitialInviteToken()
     return token ? token : null
   })
+
+  useEffect(() => {
+    void ensureDeviceRegistered(user.id).catch(() => {
+      // Device registration retries lazily when sending/receiving E2EE messages.
+    })
+  }, [user.id])
 
   const { theme, toggleTheme } = useTheme()
   useRealtimeSync(user.id)
@@ -67,6 +76,7 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
         onOpenGlobalIntel={handleOpenGlobalIntel}
         onOpenNewGroup={() => setShowNewGroup(true)}
         onOpenJoinInvite={() => setInviteToken('')}
+        onOpenKeyBackup={() => setShowKeyBackup(true)}
       />
 
       {/* Center Stage: Active Chat (Messages / Contextual Intelligence / Group Info) OR Global Intelligence */}
@@ -101,10 +111,17 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
                   <h2 className="truncate text-[15px] font-semibold tracking-[-0.015em] text-slate-900 dark:text-white">
                     {activeTitle}
                   </h2>
-                  <p className="truncate text-[11.5px] font-medium text-slate-400">
-                    {active.type === 'group' ? 'Group' : 'Direct'} ·{' '}
-                    {active.ai_enabled ? 'AI Enabled' : 'AI Disabled'}
-                    {active.category_name ? ` · ${active.category_name}` : ''}
+                  <p className="flex items-center gap-1.5 truncate text-[11.5px] font-medium text-slate-400">
+                    <span>{active.type === 'group' ? 'Group' : 'Direct'} ·</span>
+                    {active.encryption_mode === 'e2ee' ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                        <Lock className="h-3 w-3" />
+                        <span>E2EE Protected</span>
+                      </span>
+                    ) : (
+                      <span>{active.ai_enabled ? 'AI Enabled' : 'AI Disabled'}</span>
+                    )}
+                    {active.category_name ? <span>· {active.category_name}</span> : null}
                   </p>
                 </div>
               </div>
@@ -186,7 +203,11 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
                   }}
                 />
               ) : (
-                <MessageTimeline conversationId={active.id} currentUserId={user.id} />
+                <MessageTimeline
+                  conversationId={active.id}
+                  currentUserId={user.id}
+                  encryptionMode={active.encryption_mode}
+                />
               )}
             </div>
           </>
@@ -250,6 +271,9 @@ export function WorkspaceShell({ user }: { user: AuthUser }) {
             handleSelect(id)
           }}
         />
+      )}
+      {showKeyBackup && (
+        <KeyBackupModal userId={user.id} onClose={() => setShowKeyBackup(false)} />
       )}
     </div>
   )
