@@ -24,7 +24,8 @@
 - `apps/web/src/lib/useTheme.ts`: persisted light/dark mode hook (`useTheme`)
 - `apps/web/src/features/auth/types.ts`, `useSession.ts`, `LoginPage.tsx`, `OnboardingPage.tsx`: Google OAuth + Zod username onboarding
 - `apps/web/src/features/conversations/types.ts`, `api.ts`, `ProfileRail.tsx`, `ConversationSidebar.tsx`, `WorkspaceShell.tsx`, `NewGroupModal.tsx`, `JoinInviteModal.tsx`, `GroupInfoPanel.tsx`: 3-column workspace, dark navigation rail, DM lookup, groups, RBAC, and invite UI
-- `apps/web/src/features/messaging/types.ts`, `api.ts`, `MessageTimeline.tsx`, `useRealtimeSync.ts`: cursor-paginated chat timeline, edit/delete, read state, and WebSocket live sync
+- `apps/web/src/features/messaging/types.ts`, `api.ts`, `MessageTimeline.tsx`, `useRealtimeSync.ts`: cursor-paginated chat timeline, E2EE encryption/decryption, edit/delete, read state, and WebSocket live sync
+- `apps/web/src/features/e2ee/types.ts`, `keystore.ts`, `mlsClient.ts`, `api.ts`, `KeyBackupModal.tsx`, `mlsClient.test.ts`: `ts-mls` (RFC 9420) client crypto, IndexedDB keystore, and passphrase-encrypted key backup
 - `apps/web/src/features/intelligence/types.ts`, `api.ts`, `SnapshotSections.tsx`, `GlobalIntelligenceView.tsx`, `ContextualIntelligencePanel.tsx`, `Intelligence.test.tsx`: global & contextual intelligence UI, category filter/management, settings popover, and refresh quota polling
 - `apps/web/src/index.css`: Tailwind v4 `@import "tailwindcss";` with class-based dark variant and Plus Jakarta Sans defaults
 - `apps/web/src/vite-env.d.ts`: ambient `*.css` and `ImportMetaEnv` declarations
@@ -42,6 +43,7 @@
 - `backend/migrations/00001_phase1_core.sql`, `00002_phase2_intelligence.sql`, `00003_phase2_worker_tuning.sql`, `00004_phase3_e2ee.sql`, `embed.go`: Phase 1, 2 & 3 schemas & embedded `FS`
 - `backend/internal/platform/httpx/httpx.go`, `httpx_test.go`: `WriteJSON`, `WriteError`, `DecodeAndValidate`, `SecurityHeaders`, `CORSMiddleware`
 - `backend/internal/platform/ratelimit/limiter.go`, `limiter_test.go`: `Limiter`, `New`, `Allow`, `Middleware`, `MiddlewareWithKey`, `HybridMiddleware`, `ClientIPWithProxy`
+- `backend/internal/platform/maintenance/cleanup.go`, `cleanup_test.go`: `Cleaner` (hourly bounded batch purge of expired sessions & invitations)
 - `backend/internal/auth/session.go`: `GenerateToken`, `HashToken`, `SetSessionCookie`, `ClearSessionCookie`, `SetOAuthStateCookie`, `VerifyOAuthStateCookie`
 - `backend/internal/auth/middleware.go`: `RequireAuth(store)`, `RequireOnboarded`, `CSRFMiddleware(allowedOrigin)`
 - `backend/internal/auth/google.go`, `handler.go`: `GoogleOIDCProvider`, `Handler` (`/auth/google`, `/callback`, `/session`, `/logout`)

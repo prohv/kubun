@@ -26,7 +26,8 @@
   ┌──────────────────────────────────────────────────────────────────┐       │
   │                   PostgreSQL (Source of Truth)                   │       │
   │  Core:  users, sessions, conversations, conversation_members,    │       │
-  │         messages, invitations                                    │       │
+  │         messages (server_managed | e2ee), invitations            │       │
+  │  E2EE:  user_devices, e2ee_key_packages, e2ee_commits (CAS epoch)│       │
   │  AI:    categories, conversation_categories, consent_records,    │       │
   │         ai_processing_state, intelligence_snapshots, ai_usage,   │       │
   │         processing_jobs (FOR UPDATE SKIP LOCKED)                 │       │
@@ -55,8 +56,8 @@
       ▼              ▼
   ┌───────────┐  ┌───────────┐   DM consent revoked    ┌──────────────────┐
   │ ai=false  │  │ ai=true   │────────────────────────▶│ ai_enabled=false │
-  │ (managed) │  │ (managed) │   (tx auto-disables DM) └──────────────────┘
-  └───────────┘  └───────────┘
+  │ (e2ee/MLS)│  │ (managed) │   (tx restores E2EE)    │ (e2ee/MLS mode)  │
+  └───────────┘  └───────────┘                         └──────────────────┘
 
   Pre-Inference Eligibility Gate (Worker & Manual Refresh):
   ┌──────────────────────────────────────────────────────────────────────┐

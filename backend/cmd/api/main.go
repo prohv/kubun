@@ -28,6 +28,7 @@ import (
 	"github.com/kubun/kubun/backend/internal/platform/db"
 	"github.com/kubun/kubun/backend/internal/platform/httpx"
 	"github.com/kubun/kubun/backend/internal/platform/logger"
+	"github.com/kubun/kubun/backend/internal/platform/maintenance"
 	"github.com/kubun/kubun/backend/internal/platform/ratelimit"
 	"github.com/kubun/kubun/backend/internal/users"
 	"github.com/kubun/kubun/backend/internal/worker"
@@ -104,6 +105,9 @@ func main() {
 	aiWorker := worker.New(worker.NewPGStore(pool), aiProvider, wsHub, log)
 	aiWorker.Start(ctx)
 
+	cleaner := maintenance.NewCleaner(maintenance.NewPGStore(queries), log)
+	cleaner.Start(ctx)
+
 	messagesHandler := messages.NewHandler(messages.NewPGStore(pool, aiWorker), wsHub, log)
 	categoriesHandler := categories.NewHandler(queries, log)
 	consentHandler := consent.NewHandler(consent.NewPGStore(pool), wsHub, log)
@@ -156,6 +160,7 @@ func main() {
 		os.Exit(1)
 	}
 	aiWorker.Wait()
+	cleaner.Wait()
 	log.Warn("api server stopped")
 }
 
